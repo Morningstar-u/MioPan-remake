@@ -117,8 +117,9 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      background: 
      with:fetch-depth: 0
-
+     
     - name: Download compiled shaders
       uses: actions/download-artifact@v4
       with:
