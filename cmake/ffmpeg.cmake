@@ -1,25 +1,130 @@
 # FFmpeg -- the MPEG-2 video decoder behind sceMpegGetPicture().
 #
-# The PSS movies on the disc are MPEG-2 (sequence_extension on every sequence
-# header, picture_coding_extension on every picture, full IPB GOPs), so an
-# MPEG-1 decoder cannot be used.  Only three libraries are needed:
-#
+# Only three libraries are needed:
 #   avcodec   the decoder itself
 #   avutil    its frame/buffer types
 #   swscale   YUV420P -> RGBA, which is the format the IPU produced
 #
-# avformat and swresample are deliberately absent: sceMpegDemuxPss() in
-# sdk/libmpeg.cpp is a full PSS demultiplexer already, so avcodec is fed raw
-# elementary-stream bytes, and the audio is plain PCM that needs no resampling.
-#
-# Windows uses the prebuilt tree under extern/ffmpeg. Other hosts build a
-# static decoder from source, following MikuPan's build.
+# Windows uses extern/ffmpeg, Android optionally uses prebuilt ABI-grouped
+# shared libs under extern/ffmpeg/android/<ABI>, and Linux/macOS build a
+# static MPEG-2 decoder from source.
 
 set(MIOPAN_FFMPEG_ROOT "${CMAKE_SOURCE_DIR}/extern/ffmpeg"
         CACHE PATH "Root of the prebuilt FFmpeg tree (include/, lib/, bin/).")
 
 set(MIOPAN_FFMPEG_LIBS avcodec avutil swscale)
 set(MIOPAN_HAVE_FFMPEG OFF)
+set(MIOPAN_ANDROID_SHARED_LIB_TARGETS)
+
+if(ANDROID)
+    set(MIOPAN_ANDROID_FFMPEG_ROOT
+            "${CMAKE_SOURCE_DIR}/extern/ffmpeg/android"
+            CACHE PATH
+            "Root containing Android FFmpeg prebuilt libraries, grouped by ABI.")
+    set(MIOPAN_ANDROID_FFMPEG_INCLUDE_DIR ""
+            CACHE PATH
+            "Optional Android FFmpeg include directory containing libavcodec/avcodec.h.")
+    set(MIOPAN_ANDROID_FFMPEG_LIBRARY ""
+            CACHE FILEPATH
+            "Optional path to a merged Android libffmpeg.so.")
+
+    set(_android_ffmpeg_root "${MIOPAN_ANDROID_FFMPEG_ROOT}/${ANDROID_ABI}")
+    set(FFMPEG_INCLUDE_DIR "")
+    foreach(_inc_dir
+            "${MIOPAN_ANDROID_FFMPEG_INCLUDE_DIR}"
+            "${_android_ffmpeg_root}/include"
+            "${MIOPAN_ANDROID_FFMPEG_ROOT}/include"
+            "${MIOPAN_ANDROID_FFMPEG_ROOT}/ffmpeg/include"
+            "${CMAKE_SOURCE_DIR}/extern/ffmpeg/include")
+        if(_inc_dir AND EXISTS "${_inc_dir}/libavcodec/avcodec.h")
+            set(FFMPEG_INCLUDE_DIR "${_inc_dir}")
+            break()
+        endif()
+    endforeach()
+
+    if(NOT FFMPEG_INCLUDE_DIR)
+        message(STATUS
+                "FFmpeg Android headers not found for ${ANDROID_ABI} -- "
+                "building without a video decoder. Movies will play audio over black.")
+        return()
+    endif()
+
+    set(_android_lib_dirs
+            "${_android_ffmpeg_root}/lib"
+            "${_android_ffmpeg_root}"
+            "${CMAKE_SOURCE_DIR}/extern/ffmpeg-android/${ANDROID_ABI}/lib"
+            "${CMAKE_SOURCE_DIR}/extern/ffmpeg-android/${ANDROID_ABI}")
+
+    set(_single_so "")
+    if(MIOPAN_ANDROID_FFMPEG_LIBRARY)
+        if(EXISTS "${MIOPAN_ANDROID_FFMPEG_LIBRARY}")
+        set(_single_so "${MIOPAN_ANDROID_FFMPEG_LIBRARY}")
+        else()
+            message(FATAL_ERROR
+                    "MIOPAN_ANDROID_FFMPEG_LIBRARY does not exist: "
+                    "${MIOPAN_ANDROID_FFMPEG_LIBRARY}")
+        endif()
+    else()
+        foreach(_lib_dir IN LISTS _android_lib_dirs)
+            if(EXISTS "${_lib_dir}/libffmpeg.so")
+                set(_single_so "${_lib_dir}/libffmpeg.so")
+                break()
+            endif()
+        endforeach()
+    endif()
+
+    if(_single_so)
+        message(STATUS
+                "FFmpeg Android (merged): ${_single_so} -- video decoding enabled.")
+        message(STATUS
+                "Prebuilt Android FFmpeg must be linked with "
+                "-Wl,-z,max-page-size=16384 for 16 KB page-size devices.")
+        add_library(ffmpeg SHARED IMPORTED)
+        set_target_properties(ffmpeg PROPERTIES
+                IMPORTED_LOCATION "${_single_so}"
+                INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}"
+                INTERFACE_LINK_LIBRARIES "android;log")
+        foreach(ffmpeg_lib IN LISTS MIOPAN_FFMPEG_LIBS)
+            add_library(${ffmpeg_lib} INTERFACE IMPORTED)
+            set_target_properties(${ffmpeg_lib} PROPERTIES
+                    INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}"
+                    INTERFACE_LINK_LIBRARIES ffmpeg)
+        endforeach()
+        set(MIOPAN_ANDROID_SHARED_LIB_TARGETS ffmpeg)
+        set(MIOPAN_HAVE_FFMPEG ON)
+        return()
+    endif()
+
+    set(_split_sos)
+    foreach(ffmpeg_lib IN LISTS MIOPAN_FFMPEG_LIBS)
+        set(_found_so "")
+        foreach(_lib_dir IN LISTS _android_lib_dirs)
+            if(EXISTS "${_lib_dir}/lib${ffmpeg_lib}.so")
+                set(_found_so "${_lib_dir}/lib${ffmpeg_lib}.so")
+                break()
+            endif()
+        endforeach()
+        if(NOT _found_so)
+            message(STATUS
+                    "FFmpeg Android library lib${ffmpeg_lib}.so not found for "
+                    "${ANDROID_ABI} -- building without a video decoder.")
+            return()
+        endif()
+        list(APPEND _split_sos "${_found_so}")
+    endforeach()
+
+    foreach(ffmpeg_lib _so_path IN ZIP_LISTS MIOPAN_FFMPEG_LIBS _split_sos)
+        add_library(${ffmpeg_lib} SHARED IMPORTED)
+        set_target_properties(${ffmpeg_lib} PROPERTIES
+                IMPORTED_LOCATION "${_so_path}"
+                INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}"
+                INTERFACE_LINK_LIBRARIES "android;log")
+    endforeach()
+    set(MIOPAN_ANDROID_SHARED_LIB_TARGETS ${MIOPAN_FFMPEG_LIBS})
+    set(MIOPAN_HAVE_FFMPEG ON)
+    message(STATUS "FFmpeg Android (split) found for ${ANDROID_ABI} -- video decoding enabled.")
+    return()
+endif()
 
 if(NOT WIN32)
     enable_language(C)
@@ -85,9 +190,6 @@ endif()
 
 set(FFMPEG_INCLUDE_DIR "${MIOPAN_FFMPEG_ROOT}/include")
 
-# Pick the import library flavour that matches the toolchain.  MinGW can
-# usually link an MSVC .lib for a C DLL, but its own .dll.a is the path that
-# always works, so prefer it when both are shipped.
 function(_miopan_ffmpeg_implib out_var lib)
     set(candidates)
     if(WIN32)
