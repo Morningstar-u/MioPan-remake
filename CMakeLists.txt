@@ -1,23 +1,22 @@
 # ==========================================================================
-#  zero2np — PC port build
+#  zero2np — PC & Android ARM64 port build
 #
 #  Fatal Frame II (Crimson Butterfly, Feb 6 2004 prototype) reconstruction,
-#  retargeted from PS2 EE to the host PC.  There is NO PS2 toolchain: this
-#  builds the reconstructed sources with the native host compiler (MSVC / GCC
-#  / Clang).
+#  retargeted from PS2 EE to host PC and native Android ARM64-v8a.
 #
-#  The target is a host executable. Missing PS2 SDK symbols (sceXxx, libgraph,
-#  VU0/GS/DMA, ...) are shimmed for the PC under src/sdk as the port
-#  progresses; unreconstructed game-owned entry points live in their original
-#  source paths as narrow placeholders until those files are fully reversed.
-#
-#  Configure + build (from this directory):
+#  Desktop configure + build:
 #     cmake -S . -B build
 #     cmake --build build
+#  Android ARM64-v8a configure + APK build:
+#     cmake -S . -B build-android -G Ninja \
+#       -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+#       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+#       -DCMAKE_BUILD_TYPE=Release -DMIKUPAN_COMPILE_SHADERS=OFF
+#     cmake --build build-android --target MioPan-apk
 # ==========================================================================
 
-cmake_minimum_required(VERSION 3.20)
-project(MioPan LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.25)
+project(MioPan LANGUAGES C CXX)
 
 # The reconstructed .c files use a few post-C99 conveniences (e.g. `auto`);
 # ask for the newest C the host compiler offers.  C++ files stay on C++20.
@@ -37,6 +36,19 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
 endif()
 
+if(ANDROID)
+    set(MIOPAN_ANDROID_PAGE_SIZE "16384"
+        CACHE STRING "Maximum Android ELF page size for native shared libraries.")
+    set(MIOPAN_ANDROID_PAGE_SIZE_LINK_FLAGS
+        "-Wl,-z,max-page-size=${MIOPAN_ANDROID_PAGE_SIZE}")
+    foreach(linker_flag_var
+            CMAKE_EXE_LINKER_FLAGS
+            CMAKE_SHARED_LINKER_FLAGS
+            CMAKE_MODULE_LINKER_FLAGS)
+        string(APPEND ${linker_flag_var} " ${MIOPAN_ANDROID_PAGE_SIZE_LINK_FLAGS}")
+    endforeach()
+endif()
+
 if(WIN32)
     set(APP_ICON_RESOURCE_WINDOWS "${CMAKE_CURRENT_SOURCE_DIR}/extern/icon.rc")
 endif()
@@ -54,6 +66,8 @@ include(rmlui)
 include(shadercross)
 include(ffmpeg)
 include(save_zlib)
+include(stb)
+include(cgltf)
 
 # ---- sources ------------------------------------------------------------
 file(GLOB_RECURSE MIOPAN_TRANSLATION_UNITS CONFIGURE_DEPENDS
@@ -99,7 +113,12 @@ set(MIOPAN_INCLUDE_DIRS
 # as C++ regardless of extension.
 set_source_files_properties(${MIOPAN_TRANSLATION_UNITS} PROPERTIES LANGUAGE CXX)
 
-add_executable(MioPan ${MIOPAN_SOURCES} ${APP_ICON_RESOURCE_WINDOWS})
+if(ANDROID)
+    add_library(MioPan SHARED ${MIOPAN_SOURCES})
+    set_target_properties(MioPan PROPERTIES OUTPUT_NAME main)
+else()
+    add_executable(MioPan ${MIOPAN_SOURCES} ${APP_ICON_RESOURCE_WINDOWS})
+    endif()
 add_dependencies(MioPan compile_shaders)
 target_include_directories(MioPan PRIVATE ${MIOPAN_INCLUDE_DIRS})
 target_link_libraries(MioPan PRIVATE
@@ -110,16 +129,20 @@ target_link_libraries(MioPan PRIVATE
     implot::implot
     RmlUi::RmlUi
     ZLIB::ZLIBSTATIC
+    stb::stb
+    cgltf::cgltf
 )
-#
-# The MPEG-2 decoder behind sceMpegGetPicture(); see cmake/ffmpeg.cmake.  When
-# Windows prebuilt tree is absent the decoder compiles out. Other hosts
-# build FFmpeg from source.
+if(ANDROID)
+    target_link_libraries(MioPan PRIVATE log android m)
+elseif(NOT MSVC AND NOT WIN32)
+    target_link_libraries(MioPan PRIVATE m)
+endif()
+
+# The MPEG-2 decoder behind sceMpegGetPicture(); see cmake/ffmpeg.cmake.
 if(MIOPAN_HAVE_FFMPEG)
     target_compile_definitions(MioPan PRIVATE MIOPAN_HAVE_FFMPEG=1)
     target_include_directories(MioPan PRIVATE "${FFMPEG_INCLUDE_DIR}")
     target_link_libraries(MioPan PRIVATE avcodec avutil swscale)
-    # The import libraries resolve against DLLs that must sit next to the exe.
     if(WIN32)
         add_custom_command(TARGET MioPan POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -129,59 +152,45 @@ if(MIOPAN_HAVE_FFMPEG)
     endif()
 endif()
 
-add_custom_command(TARGET MioPan POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_SOURCE_DIR}/resources"
-            "$<TARGET_FILE_DIR:MioPan>/resources"
-)
-
-# The RmlUi menus' documents, style sheets and images, deployed next to the
-# executable on every build -- the resources copy above only runs when the
-# executable relinks -- so a menu can be restyled without touching code.
-file(GLOB_RECURSE MIOPAN_RML_FILES CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/resources/rml/*"
-    "${CMAKE_SOURCE_DIR}/resources/lang/*.po")
-set(MIOPAN_RML_DEPLOYED)
-foreach(rml_file ${MIOPAN_RML_FILES})
-    file(RELATIVE_PATH rml_relative "${CMAKE_SOURCE_DIR}" "${rml_file}")
-    set(rml_output "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${rml_relative}")
-    get_filename_component(rml_output_dir "${rml_output}" DIRECTORY)
-    add_custom_command(
-        OUTPUT "${rml_output}"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${rml_output_dir}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${rml_file}" "${rml_output}"
-        DEPENDS "${rml_file}"
-        VERBATIM
+if(NOT ANDROID)
+    add_custom_command(TARGET MioPan POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_SOURCE_DIR}/resources"
+                "$<TARGET_FILE_DIR:MioPan>/resources"
     )
-    list(APPEND MIOPAN_RML_DEPLOYED "${rml_output}")
-endforeach()
-add_custom_target(deploy_rml DEPENDS ${MIOPAN_RML_DEPLOYED})
-add_dependencies(MioPan deploy_rml)
 
-# The UI's typeface, downloaded by cmake/rmlui.cmake.
-add_custom_command(TARGET MioPan POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:MioPan>/resources/fonts"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${MIOPAN_RMLUI_FONT_FILES}
-            "$<TARGET_FILE_DIR:MioPan>/resources/fonts"
-)
+    # Deploy RmlUi documents, style sheets and translations on every build.
+    file(GLOB_RECURSE MIOPAN_RML_FILES CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/resources/rml/*"
+        "${CMAKE_SOURCE_DIR}/resources/lang/*.po")
+    set(MIOPAN_RML_DEPLOYED)
+    foreach(rml_file ${MIOPAN_RML_FILES})
+        file(RELATIVE_PATH rml_relative "${CMAKE_SOURCE_DIR}" "${rml_file}")
+        set(rml_output "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${rml_relative}")
+        get_filename_component(rml_output_dir "${rml_output}" DIRECTORY)
+        add_custom_command(
+            OUTPUT "${rml_output}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${rml_output_dir}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${rml_file}" "${rml_output}"
+            DEPENDS "${rml_file}"
+            VERBATIM
+        )
+        list(APPEND MIOPAN_RML_DEPLOYED "${rml_output}")
+    endforeach()
+    add_custom_target(deploy_rml DEPENDS ${MIOPAN_RML_DEPLOYED})
+    add_dependencies(MioPan deploy_rml)
+
+    # The UI's typeface, downloaded by cmake/rmlui.cmake.
+    add_custom_command(TARGET MioPan POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:MioPan>/resources/fonts"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${MIOPAN_RMLUI_FONT_FILES}
+                "$<TARGET_FILE_DIR:MioPan>/resources/fonts"
+    )
+endif()
 
 # ---- build stamp for the log banner -------------------------------------
-# The first question any bug report has to answer is "which build is this",
-# so miopan_log.cpp prints the commit and the configuration in its banner.
-#
-# Read at CONFIGURE time, not build time: a build-time stamp would need a
-# custom command re-run on every build, and the commit is not worth that.
-# Re-run cmake (or touch any CMakeLists) after committing to refresh it.
-#
-# Scoped to the one source file rather than the target.  As a target-wide
-# definition every new commit would invalidate all ~1100 translation units;
-# this way it rebuilds exactly the file that prints it.
-#
-# The release workflow passes the version.  The shader bytecode is left out of
-# the dirty check because every build may regenerate it (and the release
-# downloads a fresh set).
 set(MIOPAN_VERSION "dev" CACHE STRING "Release number, e.g. 1.0.0; \"dev\" for any other build.")
 set(MIOPAN_BUILD_COMMIT "unknown")
 find_package(Git QUIET)
@@ -218,9 +227,7 @@ set_source_files_properties(
         "MIOPAN_VERSION=\"${MIOPAN_VERSION}\";MIOPAN_BUILD_COMMIT=\"${MIOPAN_BUILD_COMMIT}\";MIOPAN_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\""
 )
 
-# Force-include the EE base-type shim into every TU so u_char/u_int/u_long
-# (64-bit) and NULL are ambient exactly as the PS2 SDK's ubiquitous includes
-# made them — without editing each reconstructed source.
+# Force-include the EE base-type shim into every TU.
 set(MIOPAN_PREFIX_HEADER
     "${CMAKE_CURRENT_SOURCE_DIR}/zero_rom/zero2np/src/sdk/pc_prefix.h")
 if(MSVC)
@@ -230,65 +237,34 @@ else()
 endif()
 
 # ---- aliasing ------------------------------------------------------------
-# NOT OPTIONAL, and not a debugging convenience.  The reconstruction reads the
-# ROM's file formats in place: SGDSELF32<T>::get() manufactures a T* out of a
-# byte buffer, sgdRemap() then writes those same words back through u_int*
-# (MappingCoordinateData((u_int *)pPUHead, ...), vuvnprim = (u_int *)pPUHead),
-# and DMA packet walks and GetFileInPak() casts do the same everywhere else.
-# That is a strict-aliasing violation which GCC and Clang only exploit from
-# -O2 up, and the symptom is a release-only SIGSEGV in whichever chain walker
-# reads the stale value -- gra3dsgdDrawPresetDataObject re-reading iCategory
-# and pNext being the one that shows first.
-#
-# This lived only in cmake-build-relwithdebinfo's CMakeCache.txt for a long
-# time, so every other build directory quietly built without it.  Keep it here
-# so it applies to every build type and every fresh configure.
+# NOT OPTIONAL: SGDSELF32<T>::get(), sgdRemap(), DMA walks, and GetFileInPak()
+# alias structs through u_int* in place. Keep -fno-strict-aliasing on every
+# non-MSVC build type and fresh configure.
 if(NOT MSVC)
     target_compile_options(MioPan PRIVATE -fno-strict-aliasing)
 endif()
-# MSVC performs no type-based alias analysis unless /Oa is asked for, so it
-# needs no equivalent flag.
 
-# ---- buffer-overflow checks in Debug --------------------------------------
-# The reconstruction keeps the ROM's own overruns -- a memset sized for one
-# struct aimed at a smaller one, strcpy("PS2D") into a four-byte field -- and
-# whether a host build notices depends on the toolchain.  MinGW never fortifies
-# on its own, so Windows ran over them silently; Ubuntu's GCC enables
-# _FORTIFY_SOURCE whenever it optimises, so the Linux release build aborted on
-# the first room drawn with "*** buffer overflow detected ***".
-#
-# Fortifying Debug makes that abort happen at the desk, under a debugger, with
-# the overrunning call on the stack.  It needs optimisation to do anything --
-# glibc and MinGW both switch it off when __OPTIMIZE__ is unset, and the object
-# sizes it checks against come from optimiser passes -- so Debug builds at -Og,
-# the level GCC designs for debugging, instead of -O0.  Some locals will read
-# <optimized out>; configure with -DMIOPAN_DEBUG_FORTIFY=OFF for -O0 again.
-#
-# -Og catches overruns visible at the call itself: a member, a local, a static.
-# One routed through an out-of-line helper needs the inlining of -O2 and up --
-# _ClearMaterialData() only ever sees a void * -- so -D_FORTIFY_SOURCE=3 on a
-# RelWithDebInfo build is the wider net.
-#
-# No extra library is needed: MinGW-w64's CRT supplies __chk_fail and the
-# *_chk family.  (Linking libssp swaps in its __chk_fail, a silent trap.)
+# ---- buffer-overflow checks in Debug -------------------------------------
+# Guarded off on Android: Bionic NDK headers do not support _FORTIFY_SOURCE=3.
 option(MIOPAN_DEBUG_FORTIFY
        "Build the GCC/Clang Debug config at -Og with _FORTIFY_SOURCE=3" ON)
-if(NOT MSVC AND MIOPAN_DEBUG_FORTIFY)
+if(NOT MSVC AND NOT ANDROID AND MIOPAN_DEBUG_FORTIFY)
     target_compile_options(MioPan PRIVATE $<$<CONFIG:Debug>:-Og>)
     target_compile_definitions(MioPan PRIVATE $<$<CONFIG:Debug>:_FORTIFY_SOURCE=3>)
 endif()
 
-# ---- host-compiler quirks ----------------------------------------------
+# ---- host-compiler quirks ------------------------------------------------
 if(MSVC)
-    # PS2 sources are GCC-flavoured C; keep MSVC lenient so the signal is
-    # "real" portability problems rather than pedantic conformance noise.
     target_compile_options(MioPan PRIVATE
-        /permissive        # accept more GCC-isms
+        /permissive
         /W1
-        /wd4996            # non-deprecating: POSIX/CRT "unsafe" name warnings
+        /wd4996
         /D_CRT_SECURE_NO_WARNINGS
         /Zc:preprocessor
     )
 else()
     target_compile_options(MioPan PRIVATE -w -fpermissive)
 endif()
+
+# ---- Android APK packaging -----------------------------------------------
+include(miopan_android)
