@@ -7,6 +7,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   BUILD_TYPE: Release
 
@@ -70,7 +74,10 @@ jobs:
         java-version: '17'
 
     - name: Set up Android SDK
-      uses: android-actions/setup-android@v3
+      uses: android-actions/setup-android@v4
+      with:
+        packages: ''
+        log-accepted-android-sdk-licenses: false
 
     - name: Install Android NDK r27c, build-tools 35 & platform android-35
       run: |
