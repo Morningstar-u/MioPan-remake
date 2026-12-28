@@ -86,6 +86,204 @@ jobs:
         sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
         sudo apt-get update && sudo apt-get install -y zip ninja-build cmake
 
+    - name: Patch AndroidManifest & miopan_paths.cpp for public storage
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+
+        def pick(name):
+            m = list(Path(".").rglob(name))
+            if len(m) != 1:
+                raise RuntimeError(f"Expected 1 {name}, found {m}")
+            return m[0]
+
+        def patch_one(path, ops):
+            raw = path.read_bytes().decode("utf-8")
+            crlf = "\r\n" in raw
+            text = raw.replace("\r\n", "\n")
+            for tag, old, new in ops:
+                n = text.count(old)
+                if n != 1:
+                    raise RuntimeError(f"{path} [{tag}] matched {n}x")
+                text = text.replace(old, new, 1)
+                print(f"OK {path.name} [{tag}]")
+            if crlf:
+                text = text.replace("\n", "\r\n")
+            path.write_bytes(text.encode("utf-8"))
+
+        mf = pick("AndroidManifest.xml.in")
+        if "MANAGE_EXTERNAL_STORAGE" not in mf.read_text(encoding="utf-8"):
+            patch_one(mf, [
+                ("perms",
+                 '    <uses-permission android:name="android.permission.VIBRATE" />',
+                 '    <uses-permission android:name="android.permission.VIBRATE" />\n'
+                 '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n'
+                 '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n'
+                 '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />'),
+                ("legacy",
+                 '        android:extractNativeLibs="true"',
+                 '        android:extractNativeLibs="true"\n'
+                 '        android:requestLegacyExternalStorage="true"'),
+            ])
+
+        mp = pick("miopan_paths.cpp")
+        if "PublicAndroidRoot" not in mp.read_text(encoding="utf-8"):
+            PUB_FN = '''#ifdef __ANDROID__
+        std::string PublicAndroidRoot()
+        {
+            const std::string pub = "/storage/emulated/0/MioPan";
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::u8path(pub + "/iso"), ec);
+            if (!ec)
+            {
+                const std::string probe = pub + "/.miopan_write_test";
+                SDL_IOStream *io = SDL_IOFromFile(probe.c_str(), "wb");
+                if (io != nullptr)
+                {
+                    SDL_CloseIO(io);
+                    std::filesystem::remove(std::filesystem::u8path(probe), ec);
+                    return pub;
+                }
+            }
+            return std::string();
+        }
+        #endif
+
+        std::string ComputeUserDir()'''
+
+            USER_OLD = '''std::string ComputeUserDir()
+        {
+            MioPan_StorageEnsureLayout();
+            const std::string dir = WithTrailingSlash(MioPan_StorageRootDir());'''
+
+            USER_NEW = '''std::string ComputeUserDir()
+        {
+            MioPan_StorageEnsureLayout();
+        #ifdef __ANDROID__
+            const std::string pub = PublicAndroidRoot();
+            const std::string dir = WithTrailingSlash(!pub.empty() ? pub : MioPan_StorageRootDir());
+        #else
+            const std::string dir = WithTrailingSlash(MioPan_StorageRootDir());
+        #endif'''
+
+            ISO_OLD = '''std::string FindIsoInStorageDir()
+        {
+            MioPan_StorageEnsureLayout();
+            const std::string iso_dir = WithTrailingSlash(MioPan_StorageIsoDir());
+            std::error_code ec;
+            const std::filesystem::path dir_path = std::filesystem::u8path(iso_dir);
+            if (!std::filesystem::is_directory(dir_path, ec))
+            {
+                return std::string();
+            }
+            for (const auto &entry : std::filesystem::directory_iterator(dir_path, ec))
+            {
+                if (ec)
+                {
+                    break;
+                }
+                if (!entry.is_regular_file(ec))
+                {
+                    continue;
+                }
+                const auto utf8 = entry.path().u8string();
+                const std::string full_path(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+                if (!EndsWithIso(full_path))
+                {
+                    continue;
+                }
+                MioPanIso9660::Entry archive;
+                if (FindArchiveInImage(full_path, archive) == MIOPAN_GAMEFILE_OK)
+                {
+                    return ForwardSlashes(full_path);
+                }
+            }
+            return std::string();
+        }'''
+
+            ISO_NEW = '''std::string FindIsoInStorageDir()
+        {
+            MioPan_StorageEnsureLayout();
+            std::vector<std::string> iso_dirs;
+            iso_dirs.push_back(WithTrailingSlash(MioPan_StorageIsoDir()));
+        #ifdef __ANDROID__
+            iso_dirs.push_back("/storage/emulated/0/MioPan/iso/");
+            iso_dirs.push_back("/storage/emulated/0/MioPan/");
+            iso_dirs.push_back("/storage/emulated/0/Download/MioPan/");
+            iso_dirs.push_back("/storage/emulated/0/Download/");
+        #endif
+            for (const std::string &iso_dir : iso_dirs)
+            {
+                std::error_code ec;
+                const std::filesystem::path dir_path = std::filesystem::u8path(iso_dir);
+                if (!std::filesystem::is_directory(dir_path, ec))
+                {
+                    continue;
+                }
+                for (const auto &entry : std::filesystem::directory_iterator(dir_path, ec))
+                {
+                    if (ec)
+                    {
+                        break;
+                    }
+                    if (!entry.is_regular_file(ec))
+                    {
+                        continue;
+                    }
+                    const auto utf8 = entry.path().u8string();
+                    const std::string full_path(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+                    if (!EndsWithIso(full_path))
+                    {
+                        continue;
+                    }
+                    MioPanIso9660::Entry archive;
+                    if (FindArchiveInImage(full_path, archive) == MIOPAN_GAMEFILE_OK)
+                    {
+                        return ForwardSlashes(full_path);
+                    }
+                }
+            }
+            return std::string();
+        }'''
+
+            DISC_OLD = '''std::string DiscoverDataDir()
+        {
+            const std::string iso_dir = WithTrailingSlash(MioPan_StorageIsoDir());
+            if (LooksLikeDataRoot(iso_dir))
+            {
+                return iso_dir;
+            }'''
+
+            DISC_NEW = '''std::string DiscoverDataDir()
+        {
+            const std::string iso_dir = WithTrailingSlash(MioPan_StorageIsoDir());
+            if (LooksLikeDataRoot(iso_dir))
+            {
+                return iso_dir;
+            }
+        #ifdef __ANDROID__
+            for (const char *pub_dir : {
+                     "/storage/emulated/0/MioPan/iso/",
+                     "/storage/emulated/0/MioPan/",
+                     "/storage/emulated/0/Download/MioPan/",
+                     "/storage/emulated/0/Download/",
+                 })
+            {
+                if (LooksLikeDataRoot(pub_dir))
+                {
+                    return pub_dir;
+                }
+            }
+        #endif'''
+
+            patch_one(mp, [
+                ("pub_fn", "std::string ComputeUserDir()", PUB_FN),
+                ("user_dir", USER_OLD, USER_NEW),
+                ("iso_dir", ISO_OLD, ISO_NEW),
+                ("disc_dir", DISC_OLD, DISC_NEW),
+            ])
+        PY
+
     - name: Patch remaining 11 zero_rom files for Clang ARM64
       run: |
         python3 - <<'PY'
