@@ -58,7 +58,6 @@ void MioPan_RendererSetRenderResolution(int mode, float scale);
 void MioPan_RendererGetRenderResolution(int *mode, float *scale);
 /* The size the last presented frame was actually rasterised at, for the UI. */
 void MioPan_RendererGetRenderSize(int *width, int *height);
-
 /* How the scene target is resampled onto the swapchain.  NEAREST keeps the
  * chunky original pixels but duplicates unevenly at non-integer scale, which
  * reads as shimmer on a camera pan; LINEAR is even but soft.  Ignored in
@@ -118,7 +117,7 @@ int  MioPan_RendererGetMsaaMaxSamples(void);
  * anisotropic filter value and it is the all-linear one.  The fixed internal
  * bindings -- the 1x1 white texture, the shadow atlas, the present pass's 1:1
  * read of the finished frame -- stay plain, because none of them is a minified
- * surface.
+* surface.
  *
  * Essentially free where it does anything: no extra passes, no extra memory,
  * and the taps are only taken on pixels whose texel footprint is actually
@@ -178,7 +177,7 @@ void MioPan_RendererGetWindowedSize(int *width, int *height);
  * thread at the CRTC field rate (sdk/libgraph.cpp), whatever this is set to, so
  * none of these changes game speed; they decide whether a frame may replace
  * the one on screen mid-scan.
- *
+    *
  *   OFF      IMMEDIATE: presented the moment it is done, so it tears, but
  *            never waits.  Falls back to MAILBOX, then VSYNC, where the
  *            driver will not do it.
@@ -238,7 +237,7 @@ int         MioPan_RendererGpuBackendRestartPending(void);
 const char *MioPan_RendererGpuBackendName(int backend);
 
 /* What the game does while its window is in the background -- minimised, or
- * not holding the keyboard focus.  Separate settings, because they answer
+    * not holding the keyboard focus.  Separate settings, because they answer
  * different complaints: mute is for the player alt-tabbing to read something,
  * pause is for the player walking away.
  *
@@ -358,7 +357,7 @@ void MioPan_RendererGetPresentRect(int *x, int *y, int *width, int *height);
  * primaries, so the conversion out of the game's own space is a single scale
  * and there is no PQ quantisation to dither around.  HDR10 is offered because
  * some displays and some capture paths only accept it.
- *
+*
  * Set is live -- the swapchain composition is re-negotiated on the spot.  The
  * one thing that cannot follow at runtime is the 10-bit scene target, which is
  * chosen when the renderer starts because every pipeline is built against it;
@@ -418,7 +417,7 @@ float MioPan_RendererGetHdrPaperWhite(void);
 
 /* Peak: the brightest the expansion is allowed to drive a highlight, in nits.
  * 0 follows the display's reported headroom.  Clamped to 100 .. 10000, and
- * never below paper white -- a peak under paper white would darken highlights
+    * never below paper white -- a peak under paper white would darken highlights
  * rather than lift them. */
 void  MioPan_RendererSetHdrPeak(float nits);
 float MioPan_RendererGetHdrPeak(void);
@@ -478,7 +477,6 @@ void  MioPan_RendererGetGrade(float *brightness, float *contrast, float *gamma,
  * to treat.
  */
 void MioPan_RendererDrawFinderMask(int alpha);
-
 /*
  * `blur`, `darken` and `tint` are 0..1 and independent, which is what makes
  * each of the obvious looks reachable on its own: darken 1 with blur 0 is a
@@ -538,7 +536,7 @@ int  MioPan_RendererGetFilmGrain(void);
  *
  * 0 is off and reproduces the previous behaviour exactly; the effect is also
  * an identity at or below 1:1 texel:pixel, so a native-resolution frame is
- * untouched whatever this is set to.
+* untouched whatever this is set to.
  */
 void  MioPan_RendererSetAlphaSharpen(float strength);
 float MioPan_RendererGetAlphaSharpen(void);
@@ -658,7 +656,7 @@ typedef struct MioPanRayTracingSettings
 typedef struct MioPanRayTracingStats
 {
     int static_tris;
-    int static_nodes;
+int static_nodes;
     int dynamic_tris;
     int dynamic_nodes;
     int instances;
@@ -718,7 +716,7 @@ int  MioPan_RendererGetRayTracingMask(void);
 void MioPan_RendererSetAmbientOcclusion(float strength, float radius);
 void MioPan_RendererGetAmbientOcclusion(float *strength, float *radius);
 /* Brackets DrawGirl(): meshes queued inside belong to Mio, and never shadow a
- * light within reach of her -- her flashlight is mounted behind her chest. */
+* light within reach of her -- her flashlight is mounted behind her chest. */
 void MioPan_RendererRtBeginPlayer(void);
 void MioPan_RendererRtEndPlayer(void);
 
@@ -838,7 +836,7 @@ void MioPan_RendererSetFlashlightSource(const float *position,
 
 /* Point-visibility probes -- the host half of effect_sub.c's CheckPointDepth().
  *
- * The ROM asked the GS for an 8x1 strip of the Z buffer and compared it against
+    * The ROM asked the GS for an 8x1 strip of the Z buffer and compared it against
  * the point's own Z.  There is no GS bus here and the depth lives in an SDL_GPU
  * texture, so the comparison is made on this side instead, entirely in the
  * renderer's own reversed-Z space -- which avoids having to map host depth back
@@ -897,7 +895,6 @@ enum
                           MIOPAN_VU1_TERM_SPOT |
                           MIOPAN_VU1_TERM_POINT
 };
-
 /* Diagnostic render overrides exposed through the host UI. */
 enum
 {
@@ -958,7 +955,7 @@ void MioPan_RendererCaptureGsBlock(unsigned int dst_addr,
  * pair travels together. */
 void MioPan_RendererDrawTexturedTriangles2D(const sceGsTex0 *tex0,
                                             const float *xy,
-                                            const float *uv,
+const float *uv,
                                             const unsigned char *rgba,
                                             const float *ndc_z,
                                             int vertex_count,
@@ -1138,7 +1135,7 @@ void MioPan_RendererDrawBillboardTriangles(const sceGsTex0 *tex0,
  * NOT matWorldClipPolygon, the GS guard-band volume most effect code projects
  * with, whose x and y are 6x and 8x smaller.  For those, the ScreenAnchor form
  * takes the point where the sprite is actually drawn: (x, y) in the same
- * 640x448 frame pixels the quad bridges take, and its view depth (clip w,
+* 640x448 frame pixels the quad bridges take, and its view depth (clip w,
  * which both volumes share). */
 void MioPan_RendererBeginAnchor(const float *clip);
 void MioPan_RendererBeginScreenAnchor(float x, float y, float view_depth);
@@ -1198,14 +1195,14 @@ enum
 };
 void MioPan_RendererSetSkyCamera(const float *rotation, const float *screen,
                                  float frame_x, float frame_y,
-                                 const float *horizon, float strip_scroll,
+const float *horizon, float strip_scroll,
                                  float strip_squash);
 void MioPan_RendererBeginSkyLayer(int layer, float band_top, float band_bottom);
 void MioPan_RendererEndSkyLayer(void);
 /* Host shadow of the GS TEST register's alpha-test fields (ATE / ATST / AREF /
  * AFAIL).  The GS held these as global state until something wrote the register
  * again, so this is a plain "last value wins" store; mesh draws snapshot it as
- * they are queued.  `test` is the raw 64-bit register value -- everything the
+ * they are queued.  `test` is the raw 64bit register value -- everything the
  * alpha test needs sits in the low 14 bits, which is why the ROM shim's 32-bit
  * `long` on this host still carries it. */
 void MioPan_RendererSetGsTestRegister(unsigned long long test);
@@ -1258,7 +1255,7 @@ int MioPan_RendererReprojectDraws(const float *view, const float *projection);
  * camera is installed now.  MioPan_RendererEndFrame() has to have presented the
  * frame first -- this replays the buffers that frame's upload stage filled and
  * refills nothing -- so the sequence for an in-between frame is EndFrame(),
- * then blend, reproject and repeat.  The shadow map, the GS block captures and
+    * then blend, reproject and repeat.  The shadow map, the GS block captures and
  * the pause/photo stills are the real frame's and are reused, not retaken.
  * Returns non-zero if a frame reached the swapchain. */
 int MioPan_RendererRepeatPresent(void);
@@ -1318,7 +1315,7 @@ unsigned int MioPan_RendererGetSmoothingSkips(void);
 /* The second half of an in-between: move the world as well as the eye.
  *
  * A reprojected camera does not move anything the camera is looking at, so
- * with it smoothed the remaining 30 Hz cue is character and object motion.
+    * with it smoothed the remaining 30 Hz cue is character and object motion.
  * This blends that too, in the two places the engine keeps it -- the per-draw
  * transform of a rigidly bound block, and the streamed vertices of a block the
  * CPU has already skinned into world space.
@@ -1378,7 +1375,7 @@ typedef struct MioPanDisplayPresentStats
     double presents_per_s;    /* frames that reached the swapchain            */
     double packets_per_s;     /* game ticks it picked up                      */
     double held_per_s;        /* refreshes with no new in-between to show:    */
-                              /* the next tick was not there in time          */
+/* the next tick was not there in time          */
     unsigned int late;        /* ticks handed off after their window opened,  */
                               /* since startup                                */
     unsigned int dropped;     /* ticks replaced before they were ever shown,  */
@@ -1438,7 +1435,7 @@ unsigned int MioPan_RendererBeginMeshStream(const sceGsTex0 *tex0,
                                               * config[2] says which terms. */
                                              const MioPanLightState *fragment_lights,
                                              /* A handle from
-                                              * MioPan_RendererResolveTexture();
+* MioPan_RendererResolveTexture();
                                               * when non-NULL it is drawn
                                               * instead of resolving tex0. */
                                              const void *texture = nullptr);
@@ -1498,7 +1495,7 @@ unsigned int MioPan_RendererBeginIndexedMeshStream(
 /* Append `vertex_count` vertices and the triangles `indices` makes of them --
  * indices relative to this call's first vertex, three per triangle, winding
  * as the triangle-list stream would have it.  A triangle with a corner that
- * has no position, or a non-finite one, is dropped, exactly as
+* has no position, or a non-finite one, is dropped, exactly as
  * MioPan_RendererAppendMeshTriangle() drops it. */
 void MioPan_RendererAppendIndexedMesh(unsigned int stream,
                                       const MioPanMeshVertexInput *vertices,
@@ -1557,7 +1554,6 @@ unsigned int MioPan_RendererCreateResidentMesh(
     const unsigned int *indices,
     unsigned int index_count);
 void MioPan_RendererReleaseResidentMesh(unsigned int mesh);
-
 /* Queue indices [first_index, first_index + index_count) of `mesh`.
  * [first_vertex, first_vertex + vertex_count) must be the span those indices
  * reference, and `rgba` holds one colour for each vertex of it, on the same
@@ -1678,7 +1674,7 @@ struct MioPanLightState
      *     a disabled TYPE means the kernel never ran and VU1 memory kept the
      *     previous draw's contents, so a lane must not be evaluated "anyway".
      * y = flags, bit 0 "lighting enabled".
-     * z = MIOPAN_VU1_TERM_* mask the fragment stage is responsible for.  The
+* z = MIOPAN_VU1_TERM_* mask the fragment stage is responsible for.  The
      *     renderer owns this one; gra3dSnapshotVu1Lighting() leaves it zero,
      *     and the vertex stage ignores it. */
     int config[4];
@@ -1738,7 +1734,7 @@ int MioPan_RendererDrawIndexedMesh(const void *owner,
                                    const float *normals,
                                    /* RGBA4 for PRESET; unused for ANIMATED. */
                                    const float *colors,
-                                   int vertex_count,
+int vertex_count,
                                    const unsigned int *indices,
                                    int index_count,
                                    const float *local_world,
@@ -1760,6 +1756,18 @@ typedef struct MioPan_DrawSignature
     int                blend;
 } MioPan_DrawSignature;
 int MioPan_RendererDrawSignatures(MioPan_DrawSignature *out, int max);
+
+struct SDL_GPUTexture;
+
+/* Optional enhancement hooks (texture override, GLB head, UE5 pipeline). */
+int MioPan_RendererGet3DCamera(float out_view[16],
+                               float out_projection[16],
+                               float out_view_projection[16]);
+int MioPan_RendererGetPlanarMirrorViewProj(float y_water,
+                                           int y_down_world,
+                                           float out_mirror_vp[16]);
+struct SDL_GPUTexture *MioPan_RendererGetUe5PlanarTarget(
+    unsigned int scene_w, unsigned int scene_h);
 
 #ifdef __cplusplus
 }
