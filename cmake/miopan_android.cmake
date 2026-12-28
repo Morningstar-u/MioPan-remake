@@ -58,7 +58,7 @@ if(NOT SDL_ANDROID_BUILD_TOOLS_ROOT
             LIST_DIRECTORIES TRUE
             "${SDL_ANDROID_HOME}/build-tools/*")
     if(NOT MIOPAN_ANDROID_BUILD_TOOL_DIRS)
-    message(FATAL_ERROR
+        message(FATAL_ERROR
                 "No Android build-tools found under ${SDL_ANDROID_HOME}/build-tools.")
     endif()
     list(SORT MIOPAN_ANDROID_BUILD_TOOL_DIRS
@@ -114,11 +114,11 @@ find_program(AAPT2_BIN NAMES aapt2 aapt2.exe
 find_program(APKSIGNER_BIN NAMES apksigner apksigner.bat
         PATHS "${SDL_ANDROID_BUILD_TOOLS_ROOT}" NO_DEFAULT_PATH)
 find_program(D8_BIN NAMES d8 d8.bat
-        PATHS "${SDL_ANDROID_BUILD_TOOLS_ROOT}" NO_DEFAULT_PATH)
+PATHS "${SDL_ANDROID_BUILD_TOOLS_ROOT}" NO_DEFAULT_PATH)
 find_program(ZIPALIGN_BIN NAMES zipalign zipalign.exe
         PATHS "${SDL_ANDROID_BUILD_TOOLS_ROOT}" NO_DEFAULT_PATH)
 find_program(ADB_BIN NAMES adb adb.exe
-PATHS "${SDL_ANDROID_HOME}/platform-tools" NO_DEFAULT_PATH)
+        PATHS "${SDL_ANDROID_HOME}/platform-tools" NO_DEFAULT_PATH)
 
 find_program(Java_JAVAC_EXECUTABLE NAMES javac javac.exe
         PATHS
@@ -171,7 +171,6 @@ if(ADB_BIN)
 endif()
 
 include(SdlAndroidFunctions)
-
 set(MIOPAN_ANDROID_GENERATED_DIR "${CMAKE_BINARY_DIR}/android")
 set(MIOPAN_ANDROID_INTERMEDIATES_DIR "${CMAKE_BINARY_DIR}/intermediates")
 set(MIOPAN_ANDROID_APK_WORK_DIR
@@ -229,16 +228,15 @@ set_property(TARGET MioPan-apk-res PROPERTY OUTPUTS
         "${MIOPAN_ANDROID_ICON_FLAT}")
 set_property(TARGET MioPan-apk-res PROPERTY SOURCES
         "${MIOPAN_ANDROID_ICON_RESOURCE}")
-
-if(TARGET SDL3::Jar)
+        if(TARGET SDL3::Jar)
     set(MIOPAN_ANDROID_SDL_JAR "$<TARGET_PROPERTY:SDL3::Jar,JAR_FILE>")
-    set(MIOPAN_ANDRO j'avaisDL_JAR_DEPENDS "${MIOPAN_ANDROID_SDL_JAR}")
+    set(MIOPAN_ANDROID_SDL_JAR_DEPENDS "${MIOPAN_ANDROID_SDL_JAR}")
 else()
     set(MIOPAN_ANDROID_SDL_JAVA_ROOT
             "${sdl3_SOURCE_DIR}/android-project/app/src/main/java")
     file(GLOB MIOPAN_ANDROID_SDL_JAVA_SOURCES
             "${MIOPAN_ANDROID_SDL_JAVA_ROOT}/org/libsdl/app/*.java")
-            set(MIOPAN_ANDROID_SDL_JAVA_CLASSES
+    set(MIOPAN_ANDROID_SDL_JAVA_CLASSES
             "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/MioPan-SDL3-jar.dir/classes")
     set(MIOPAN_ANDROID_SDL_JAR
             "${CMAKE_BINARY_DIR}/android/SDL3.jar")
@@ -288,8 +286,7 @@ add_custom_target(MioPan-debug-keystore
         DEPENDS "${MIOPAN_ANDROID_DEBUG_KEYSTORE}")
 set_property(TARGET MioPan-debug-keystore PROPERTY OUTPUT
         "${MIOPAN_ANDROID_DEBUG_KEYSTORE}")
-
-sdl_android_link_resources(MioPan-apk-linked
+        sdl_android_link_resources(MioPan-apk-linked
         MANIFEST "${MIOPAN_ANDROID_MANIFEST}"
         PACKAGE "${MIOPAN_ANDROID_PACKAGE}"
         MIN_SDK_VERSION "${MIOPAN_ANDROID_MIN_SDK}"
@@ -298,7 +295,7 @@ sdl_android_link_resources(MioPan-apk-linked
 )
 
 set(MIOPAN_ANDROID_DEX_DIR
-"${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/MioPan-dex.dir")
+        "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/MioPan-dex.dir")
 set(MIOPAN_ANDROID_CLASSES_DEX
         "${MIOPAN_ANDROID_DEX_DIR}/classes.dex")
 file(MAKE_DIRECTORY "${MIOPAN_ANDROID_DEX_DIR}")
@@ -358,7 +355,7 @@ if(NOT MIOPAN_ANDROID_NEEDS_LIBCXX_SHARED)
                 list(APPEND MIOPAN_ANDROID_PREBUILT_LIBS
                         "${prebuilt_lib_location}")
             endif()
-            endif()
+        endif()
     endforeach()
     list(REMOVE_DUPLICATES MIOPAN_ANDROID_PREBUILT_LIBS)
 
@@ -404,7 +401,7 @@ if(MIOPAN_ANDROID_NEEDS_LIBCXX_SHARED)
             set(MIOPAN_ANDROID_LIBCXX_SHARED "${libcxx_candidate}")
             break()
         endif()
-    endforeach()
+        endforeach()
 
     if(NOT MIOPAN_ANDROID_LIBCXX_SHARED)
         file(GLOB_RECURSE MIOPAN_ANDROID_LIBCXX_GLOB
@@ -459,7 +456,6 @@ if(MIOPAN_RMLUI_FONT_FILES)
                     ${MIOPAN_RMLUI_FONT_FILES}
                     "assets/resources/fonts")
 endif()
-
 add_custom_command(
         OUTPUT "${MIOPAN_ANDROID_UNALIGNED_APK}"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "lib"
@@ -478,7 +474,7 @@ add_custom_command(
         COMMAND "${CMAKE_COMMAND}" -E copy
                 "$<TARGET_FILE:SDL3::SDL3-shared>"
                 "lib/${ANDROID_ABI}/$<TARGET_FILE_NAME:SDL3::SDL3-shared>"
-                COMMAND "${ZIP_BIN}" -u -q
+        COMMAND "${ZIP_BIN}" -u -q
                 "${MIOPAN_ANDROID_UNALIGNED_APK}"
                 "lib/${ANDROID_ABI}/$<TARGET_FILE_NAME:SDL3::SDL3-shared>"
         COMMAND "${CMAKE_COMMAND}" -E copy
@@ -531,3 +527,4 @@ if(TARGET SdlAndroid::adb)
                     "${MIOPAN_ANDROID_PACKAGE}"
             VERBATIM)
 endif()
+
