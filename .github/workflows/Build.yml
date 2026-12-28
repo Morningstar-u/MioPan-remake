@@ -118,8 +118,7 @@ jobs:
       env:
         ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
       run: |
-        set -o pipefail
-        printf 'add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsigned-char>)\n' > "$RUNNER_TEMP/android_flags.cmake"
+        printf 'add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsigned-char> $<$<COMPILE_LANGUAGE:CXX>:-Wno-c++11-narrowing>)\n' > "$RUNNER_TEMP/android_flags.cmake"
         cmake -S . -B build-android -G Ninja \
           -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
           -DCMAKE_PROJECT_INCLUDE="$RUNNER_TEMP/android_flags.cmake" \
@@ -131,11 +130,26 @@ jobs:
           -DMIOPAN_ANDROID_APK=ON \
           -DMIOPAN_ANDROID_MIN_SDK=24 \
           -DMIOPAN_ANDROID_TARGET_SDK=35
-        if ! cmake --build build-android --target MioPan-apk -- -k 0 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-          echo "=== RINGKASAN SEMUA ERROR ==="
-          grep -E "error:|FAILED:|undefined reference" "$RUNNER_TEMP/build.log" | head -n 120 || true
+        if ! cmake --build build-android --target MioPan-apk -- -k 0 > "$RUNNER_TEMP/build.log" 2>&1; then
+          grep -nE -A 3 "error:|FAILED:|undefined reference" "$RUNNER_TEMP/build.log" > android-errors.txt || true
+          ERR_COUNT=$(grep -c 'error:' "$RUNNER_TEMP/build.log" || true)
+          {
+            echo "### Total error: $ERR_COUNT"
+            echo "#### File yang error:"
+            grep -oE '/[^: ]+\.(c|cc|cpp|h|hpp):[0-9]+' "$RUNNER_TEMP/build.log" | cut -d: -f1 | sort | uniq -c | sort -rn | sed 's/^/- /' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+          tail -n 30 android-errors.txt || true
           exit 1
         fi
+
+    - name: Upload Android error summary
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: android-errors
+        if-no-files-found: ignore
+        path: android-errors.txt
 
     - name: Ensure & verify APK v1/v2/v3 signature
       run: |
