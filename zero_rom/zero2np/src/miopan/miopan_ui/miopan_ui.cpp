@@ -1,6 +1,10 @@
 #include "miopan_ui.h"
 #include "miopan_rml_options.h"
 #include "miopan_rmlui.h"
+#include "miopan_obscura_hud.h"
+#include "../rendering/miopan_glb_head_inject.h"
+#include "../rendering/miopan_texture_override.h"
+#include "../rendering/miopan_ue5_pipeline.h"
 #include "miopan_ui_assists.h"
 #include "miopan_ui_events.h"
 #include "miopan_ui_title.h"
@@ -57,6 +61,7 @@ bool g_summary_fps_only;
 bool g_show_performance_graphs;
 bool g_show_controls;
 bool g_show_data_folder;
+bool g_show_enhancements;
 /* Who has the mouse.  The bar can be left up, so it being visible cannot be
  * what takes the mouse away from finder aiming -- F1 pressed *while aiming* is:
  * it claims the cursor for the overlay (showing the bar if it was hidden) and
@@ -113,7 +118,7 @@ struct ProfilerHistorySample
 {
     double time_seconds;
     double frame_ms;
-    double frame_max_ms;
+double frame_max_ms;
     double workload_ms;
     double workload_max_ms;
     double game_cpu_ms;
@@ -173,7 +178,7 @@ struct ProfilerHistorySample
     double billboard_commands;
     double billboard_vertices;
     double billboard_stream_bytes;
-    double billboard_compatible_joins;
+double billboard_compatible_joins;
     double billboard_texture_lookups;
     double billboard_texture_misses;
     double billboard_legacy_skips;
@@ -233,7 +238,6 @@ void DrawFramePacingMenu()
         int fields;
         const char *label;
     };
-
     /* 60 divided by the field count, and the speed multiplier is the same
      * ratio against the game's own 2. */
     static const PacingChoice kChoices[] = {
@@ -293,7 +297,7 @@ void DrawFrameSmoothingMenu()
     /* Display rate replaces the rows below rather than adding to them: the
      * presents come from another thread, once per monitor refresh. */
     bool display_rate =
-        MioPan_RendererGetSmoothingMode() == MIOPAN_SMOOTHING_DISPLAY;
+    MioPan_RendererGetSmoothingMode() == MIOPAN_SMOOTHING_DISPLAY;
     if (ImGui::MenuItem("Present at display rate", nullptr, &display_rate))
     {
         MioPan_RendererSetSmoothingMode(display_rate
@@ -353,7 +357,6 @@ void DrawFrameSmoothingMenu()
     ImGui::TextDisabled("that found a matching draw last frame.");
     ImGui::EndMenu();
 }
-
 void AppendProfilerHistory(const MioPanUi::PerformanceStats &stats)
 {
     if (g_pause_performance_history)
@@ -473,7 +476,7 @@ void AppendProfilerHistory(const MioPanUi::PerformanceStats &stats)
     g_profiler_history_next =
         (g_profiler_history_next + 1) % kProfilerHistoryCapacity;
     g_profiler_history_count = std::min(g_profiler_history_count + 1,
-                                        kProfilerHistoryCapacity);
+        kProfilerHistoryCapacity);
 }
 
 int ProfilerHistoryOffset()
@@ -653,7 +656,7 @@ void DrawWorldObjectsGraphs()
             "Billboard host bridge avg",
             &ProfilerHistorySample::billboard_host_bridge_ms);
         PlotProfilerHistory(
-            "Billboard host bridge max",
+"Billboard host bridge max",
             &ProfilerHistorySample::billboard_host_bridge_max_ms);
         PlotProfilerHistory("Sky avg", &ProfilerHistorySample::sky_cpu_ms);
         PlotProfilerHistory("Sky max",
@@ -713,7 +716,6 @@ void DrawWorldObjectsGraphs()
         ImPlot::EndPlot();
     }
 }
-
 void DrawRendererDebugViewItem(const char *label, unsigned int flag)
 {
     unsigned int flags = MioPan_RendererGetDebugViewFlags();
@@ -833,7 +835,7 @@ void DrawAntiAliasingMenu()
     ImGui::TextDisabled("  floor much more than the far end of one.");
 
     ImGui::EndMenu();
-}
+    }
 
 /*
  * Mio's flashlight beam.  Beside the shading choices because it only exists
@@ -892,8 +894,8 @@ void DrawFlashlightMenu()
         }
         ImGui::PopItemWidth();
         if (ImGui::MenuItem("Default beam"))
-        {
-            brightness = 1.0f;
+{
+brightness = 1.0f;
             width = 1.0f;
             beam_spill = 0.04f;
             model_changed = true;
@@ -952,8 +954,8 @@ void DrawFlashlightMenu()
     }
     int bounces = MioPan_RendererGetFlashlightBounceCount();
     if (ImGui::SliderInt("Bounces", &bounces, 1, 4))
-    {
-        MioPan_RendererSetFlashlightBounceCount(bounces);
+{
+MioPan_RendererSetFlashlightBounceCount(bounces);
     }
     if (ImGui::IsItemHovered())
     {
@@ -1013,7 +1015,7 @@ void DrawRayTracingMenu()
 
     bool mask = MioPan_RendererGetRayTracingMask() != 0;
     if (ImGui::MenuItem("Screen-space mask (soft, temporal)", nullptr, &mask))
-    {
+        {
         MioPan_RendererSetRayTracingMask(mask ? 1 : 0);
     }
     if (ImGui::IsItemHovered())
@@ -1073,7 +1075,7 @@ void DrawRayTracingMenu()
     ImGui::Separator();
     ImGui::TextDisabled("Shadowed lights");
     flag_item("Spot lights", MIOPAN_RT_SPOT,
-              "Room spots and Mio's flashlight.");
+        "Room spots and Mio's flashlight.");
     flag_item("Point lights", MIOPAN_RT_POINT, "Lanterns, candles, lamps.");
     flag_item("Directional lights", MIOPAN_RT_DIRECTIONAL,
               "Characters get the room's lamps as three distant fill lights.\n"
@@ -1193,7 +1195,6 @@ void DrawEffectsMenu()
     }
     ImGui::TextDisabled("  faithful: one grain per 640x448 pixel, so each");
     ImGui::TextDisabled("  one arrives as big as your upscale makes it");
-
     /*
      * Cut-out edge sharpening.  Sits here rather than under a debug view
      * because, like the grain above it, it is a playing preference whose
@@ -1313,7 +1314,7 @@ void DrawHdrMenu()
 
     struct HdrChoice
     {
-        const char *label;
+    const char *label;
         int mode;
     };
     static const HdrChoice kModes[] = {
@@ -1373,7 +1374,7 @@ void DrawHdrMenu()
         const bool paper_auto = paper <= 0.0f;
 
         /* On auto the slider shows the value the shader is actually using, so
-         * "follow OS" reads as a number rather than as a blank. */
+        * "follow OS" reads as a number rather than as a blank. */
         float paper_value = paper_auto ? effective_paper : paper;
         ImGui::BeginDisabled(paper_auto);
         ImGui::SetNextItemWidth(Px(180.0f));
@@ -1553,7 +1554,7 @@ void DrawGpuBackendMenu()
         }
         if (ImGui::MenuItem(MioPan_RendererGpuBackendName(backend), nullptr,
                             backend == chosen, available))
-        {
+            {
             MioPan_ConfigSetGpuBackend(backend);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -1613,7 +1614,7 @@ void DrawAudioMenu()
             "Silence the game while the window is minimised or another\n"
             "window has the focus. The game itself keeps running; to stop\n"
             "it, see Settings > Pause when in the background.");
-    }
+        }
 
     ImGui::Separator();
     ImGui::TextDisabled("Applies to everything, movies included, on top of");
@@ -1673,7 +1674,7 @@ void DrawInterfaceScaleMenu()
     else if (!ImGui::IsItemActive())
     {
         s_dragging = 0.0f;
-    }
+        }
     ImGui::EndMenu();
 }
 
@@ -1794,7 +1795,8 @@ void UpdateUiMouse()
      * profiler's windows are left out: they are read rather than used, and
      * leaving the graphs up must not cost finder aiming. */
     g_ui_mouse_busy =
-        g_show_controls || g_show_data_folder || MioPanUiSaves::IsOpen() || io.WantTextInput ||
+        g_show_controls || g_show_data_folder || g_show_enhancements ||
+        MioPanUiSaves::IsOpen() || io.WantTextInput ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
         MioPanRml::WantsInput();
 
@@ -1852,7 +1854,6 @@ void ToggleMainMenuBar()
      * in on already releases or recaptures the cursor. */
     ReportUiMouse();
 }
-
 /* L3+R1 going down together on one pad, in either order.  Read from the pad's
  * state rather than the event, which names only one of the two; the latch is
  * what stops both downs of one press, landing in the same pump, from toggling
@@ -1972,7 +1973,6 @@ void ApplyCapture(const MioPan_InputSource &src)
     MarkSettingsDirty();
     CancelCapture();
 }
-
 /*
  * Take one event as a binding.  Returns true when it was consumed -- the
  * caller must then keep it away from ImGui, which has keyboard and gamepad nav
@@ -2032,7 +2032,7 @@ bool HandleCaptureEvent(const SDL_Event *event)
          * impossible to back out of without the keyboard. */
         if (event->button.button == SDL_BUTTON_LEFT &&
             ImGui::GetIO().WantCaptureMouse)
-        {
+            {
             return false;
         }
         src.kind = MIOPAN_SRC_MOUSE_BUTTON;
@@ -2092,7 +2092,7 @@ bool ControlSourcesEqual(const MioPan_InputSource &a,
 /*
  * Which other button already answers to this source, or -1.  Sharing one is
  * legal -- a button's sources are OR'd, so both would simply fire -- but it is
- * almost always a mistake, so it is worth pointing at rather than refusing.
+* almost always a mistake, so it is worth pointing at rather than refusing.
  */
 int ControlConflict(const MioPan_InputSource &src, int except_button)
 {
@@ -2151,7 +2151,6 @@ void DrawCaptureCell(const char *id, const MioPan_InputSource &src, bool waiting
         {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.94f, 0.58f, 0.36f, 1.0f));
         }
-
         if (ImGui::Button(text, ImVec2(-FLT_MIN, 0.0f)))
         {
             BeginCapture(kind, index, slot);
@@ -2211,7 +2210,8 @@ void DrawMovementSettings()
     SDL_snprintf(aim_game, sizeof(aim_game), "Game setting (%s stick aims)",
                  game_right_aims ? "right" : "left");
     const char *const aim_items[] = {aim_game,
-                                     "Left stick aims, right sidesteps",
+    
+"Left stick aims, right sidesteps",
                                      "Right stick aims, left sidesteps"};
     int aim = MioPan_InputGetFinderAimStick();
     ImGui::SetNextItemWidth(Px(260.0f));
@@ -2271,7 +2271,6 @@ void DrawMouseSettings()
     ImGui::TextDisabled("%.3f deg per count",
                         (double)(MioPan_InputGetMouseSensitivity() *
                                  MIOPAN_MOUSE_LOOK_DEG_PER_COUNT));
-
     bool invert_x = MioPan_InputGetMouseInvertX() != 0;
     if (ImGui::Checkbox("Invert X", &invert_x))
     {
@@ -2510,8 +2509,8 @@ void DrawControlsWindow()
                              have_active ? active_name : "");
             }
             else
-            {
-                SDL_snprintf(preview, sizeof(preview), "%s",
+{
+SDL_snprintf(preview, sizeof(preview), "%s",
                              have_active ? active_name : "(not connected)");
             }
 
@@ -2571,7 +2570,6 @@ void DrawControlsWindow()
         constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_BordersInnerV |
                                                 ImGuiTableFlags_RowBg |
                                                 ImGuiTableFlags_SizingStretchProp;
-
         if (ImGui::BeginTable("##controls_buttons",
                               1 + MIOPAN_INPUT_MAX_SOURCES, kTableFlags))
         {
@@ -2631,7 +2629,7 @@ void DrawControlsWindow()
             ImGui::TableSetupColumn("Key toward 0");
             ImGui::TableSetupColumn("Key toward 255");
             ImGui::TableSetupColumn("Ramp", ImGuiTableColumnFlags_WidthFixed,
-                                    Px(72.0f));
+                Px(72.0f));
             ImGui::TableHeadersRow();
 
             for (int i = 0; i < MIOPAN_PAD_STICK_COUNT; i++)
@@ -2691,7 +2689,7 @@ void DrawControlsWindow()
  *  The one setting here that is not a preference: without a data folder the
  *  port has nothing to load.  It is worth a window rather than a menu row
  *  because it is the setting most likely to be wrong on a machine where the
- *  game's files are not beside the executable -- a phone, a console, a copy
+*  game's files are not beside the executable -- a phone, a console, a copy
  *  installed somewhere tidy -- and the player needs to be told which folder is
  *  in use and whether the one they picked will actually work.
  *
@@ -2751,7 +2749,7 @@ void OpenFolderInShell(const char *dir)
         if (ch == '\\' || ch == '/')
         {
             /* One separator, and never a doubled one after the "file:///". */
-            if (url.back() != '/')
+if (url.back() != '/')
             {
                 url += '/';
             }
@@ -2811,7 +2809,6 @@ void DrawDataFolderWindow()
             "bin/data tree, or a disc image (.iso). It can be anywhere on this "
             "device -- nothing requires it to be next to MioPan. The game must be "
             "the European release (SLES-52384).");
-
         ImGui::Separator();
 
         ImGui::TextDisabled("In use this session");
@@ -2871,7 +2868,7 @@ void DrawDataFolderWindow()
         {
             ImGui::TextColored(ImVec4(0.94f, 0.58f, 0.36f, 1.0f),
                                "No disc image, IMG_BD.BIN or bin/data there. "
-                               "MioPan will fall back to looking for itself.");
+                "MioPan will fall back to looking for itself.");
         }
 
         ImGui::Separator();
@@ -2914,6 +2911,35 @@ void DrawDataFolderWindow()
         if (ImGui::Button("Open user folder"))
         {
             OpenFolderInShell(MioPan_PathUserDir());
+        }
+    }
+    ImGui::End();
+}
+
+void DrawEnhancementsWindow()
+{
+    if (!g_show_enhancements)
+    {
+        return;
+    }
+
+    ImGui::SetNextWindowSize(Px(460.0f, 520.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("MioPan Enhancements", &g_show_enhancements))
+    {
+        if (ImGui::CollapsingHeader("Texture Overrides",
+                                    ImGuiTreeNodeFlags_DefaultOpen))
+            {
+            MioPanTexOverride::DrawImGuiControls();
+        }
+        if (ImGui::CollapsingHeader("GLB Head Injection",
+                                    ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            MioPanGlbHead::DrawImGuiControls();
+        }
+        if (ImGui::CollapsingHeader("UE5 Nocturnal / Katana",
+                                    ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            MioPanUe5Pipeline::DrawImGuiControls();
         }
     }
     ImGui::End();
@@ -2962,7 +2988,7 @@ void DrawDisplaySettingsMenu()
 
         struct AspectChoice
         {
-            const char *label;
+        const char *label;
             int mode;
         };
         static const AspectChoice kAspects[] = {
@@ -3021,8 +3047,8 @@ void DrawGraphicsSettingsMenu()
 
         if (ImGui::MenuItem("Match window", nullptr,
                             mode == MIOPAN_RENDER_RES_MATCH_WINDOW))
-        {
-            MioPan_RendererSetRenderResolution(
+{
+MioPan_RendererSetRenderResolution(
                 MIOPAN_RENDER_RES_MATCH_WINDOW, scale);
         }
         if (ImGui::MenuItem("Native PS2 (640x448 x scale)", nullptr,
@@ -3142,7 +3168,7 @@ void DrawGraphicsSettingsMenu()
             "Every light on the CPU, once per vertex. What the PS2 did.");
     }
     if (ImGui::MenuItem("Fragment lighting (spots)", nullptr,
-                        lighting_mode == MIOPAN_LIGHTING_FRAGMENT))
+        lighting_mode == MIOPAN_LIGHTING_FRAGMENT))
     {
         MioPan_RendererSetLightingMode(MIOPAN_LIGHTING_FRAGMENT);
     }
@@ -3191,6 +3217,9 @@ void DrawGraphicsSettingsMenu()
 
     DrawEffectsMenu();
     DrawFinderMenu();
+    ImGui::Separator();
+    ImGui::MenuItem("Enhancements (Textures / GLB / UE5)...", nullptr,
+                    &g_show_enhancements);
 
     ImGui::EndMenu();
 }
@@ -3259,7 +3288,7 @@ void DrawSettingsMenu()
     DrawInterfaceScaleMenu();
     bool pause = MioPan_RendererGetPauseInBackground() != 0;
     if (ImGui::MenuItem("Pause when in the background", nullptr, &pause))
-    {
+        {
         MioPan_RendererSetPauseInBackground(pause ? 1 : 0);
     }
     if (ImGui::IsItemHovered())
@@ -3499,7 +3528,6 @@ void DrawMainMenuBar()
     DrawDebugMenu();
     ImGui::EndMainMenuBar();
 }
-
 /*
  * Everything the performance overlay shows below the FPS line.  Split out so
  * the overlay can be run in its FPS-only mode, which is the same window with
@@ -3559,7 +3587,7 @@ void DrawPerformanceDetail(const MioPanProfilerStats &profiler)
                 (double)profiler.vblank_target * (1000.0 / 60.0),
                 profiler.vblank_drained,
                 profiler.vblank_wait_calls,
-                profiler.vblank_deadline_misses);
+        profiler.vblank_deadline_misses);
     ImGui::Text("World counters avg/frame / frame max");
     ImGui::Text("Billboard request %.1f/%llu | queued %.1f/%llu | reject %.1f/%llu | suppressed %.1f/%llu",
                 profiler.billboard_requests.per_frame,
@@ -3619,7 +3647,7 @@ void DrawPerformanceDetail(const MioPanProfilerStats &profiler)
     ImGui::Text("MapPut callbacks %.1f/%llu | object draws %.1f/%llu",
                 profiler.mapput_callbacks.per_frame,
                 (unsigned long long)profiler.mapput_callbacks.max,
-                profiler.mapput_object_draws.per_frame,
+        profiler.mapput_object_draws.per_frame,
                 (unsigned long long)profiler.mapput_object_draws.max);
     ImGui::Text("%zu draws | %zu verts",
                 g_performance_stats.draw_count,
@@ -3679,7 +3707,7 @@ void DrawPerformanceDetail(const MioPanProfilerStats &profiler)
     ImGui::Text("Mesh upload cache %.1f MiB | colour %.1f MiB | animated %.1f MiB",
                 (double)g_performance_stats.mesh_cache_upload_bytes /
                     (1024.0 * 1024.0),
-                (double)g_performance_stats.mesh_colour_upload_bytes /
+        (double)g_performance_stats.mesh_colour_upload_bytes /
                     (1024.0 * 1024.0),
                 (double)g_performance_stats.animated_mesh_upload_bytes /
                     (1024.0 * 1024.0));
@@ -3739,7 +3767,7 @@ void DrawProfilerGraphs()
         if (g_profiler_history_count == 0)
         {
             ImGui::TextDisabled("Waiting for the first profiler sample...");
-        }
+            }
         else
         {
             const double span =
@@ -3799,7 +3827,7 @@ void RemapGamepadWindowingTrigger()
             if (gamepad == nullptr)
             {
                 continue;
-            }
+                }
 
             lb |= SDL_GetGamepadButton(
                 gamepad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
@@ -3859,7 +3887,6 @@ void RemapGamepadWindowingTrigger()
         }
     }
 }
-
 // ---------------------------------------------------------------------------
 // Fatal Frame II: Crimson Butterfly theme.
 //
@@ -4098,7 +4125,6 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
 
     /* Kept so the folder picker can be modal to the game's window. */
     g_window = window;
-
     IMGUI_CHECKVERSION();
     MioPan_ConfigLoad();
     g_show_performance_summary = miopan_config.profiler_summary != 0;
@@ -4200,6 +4226,7 @@ void Shutdown()
     g_show_performance_graphs = false;
     g_show_controls = false;
     g_show_data_folder = false;
+    g_show_enhancements = false;
     g_mouse_claimed = false;
     g_bar_shown_for_claim = false;
     g_ui_mouse_busy = false;
@@ -4216,7 +4243,6 @@ bool WantsKeyboardInput()
 {
     return IsInitialized() && ImGui::GetIO().WantCaptureKeyboard;
 }
-
 bool CapturesEvent(const SDL_Event &event)
 {
     if (!IsInitialized()) return false;
@@ -4275,7 +4301,6 @@ void BeginFrame()
     {
         return;
     }
-
     ImGui::SetCurrentContext(g_context);
     UpdateUiScale();
 
@@ -4319,11 +4344,13 @@ void Draw()
     MioPanUi::DrawEventsWindow();
     MioPanUi::DrawTitleWindow();
     MioPanUiSaves::Draw(g_window);
+    MioPanObscuraHud::DrawImGuiOverlay();
     if (!g_show_performance_summary)
     {
         DrawProfilerGraphs();
         DrawControlsWindow();
         DrawDataFolderWindow();
+        DrawEnhancementsWindow();
         return;
     }
 
@@ -4332,7 +4359,7 @@ void Draw()
 
     constexpr ImGuiWindowFlags window_flags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoResize |
+    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoResize |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
         ImGuiWindowFlags_NoNav;
 
@@ -4392,7 +4419,7 @@ void Draw()
                         "held %.1f/s | late %u | dropped %u | hand-off "
                         "%.2f ms (budget %.2f) | present cpu %.2f ms (max "
                         "%.2f) | wait %.2f ms",
-                        display.refresh_hz, display.presents_per_s,
+                display.refresh_hz, display.presents_per_s,
                         display.packets_per_s, display.held_per_s,
                         display.late, display.dropped, display.handoff_ms,
                         display.budget_ms, display.cpu_ms, display.cpu_max_ms,
@@ -4420,6 +4447,7 @@ void Draw()
     DrawProfilerGraphs();
     DrawControlsWindow();
     DrawDataFolderWindow();
+    DrawEnhancementsWindow();
 }
 
 void EndFrame()
@@ -4451,8 +4479,7 @@ bool PrepareDrawData(SDL_GPUCommandBuffer *command_buffer)
     ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, command_buffer);
     return true;
 }
-
-void RenderDrawData(SDL_GPUCommandBuffer *command_buffer,
+    void RenderDrawData(SDL_GPUCommandBuffer *command_buffer,
                     SDL_GPURenderPass *render_pass)
 {
     if (!IsInitialized() || !g_frame_rendered || command_buffer == nullptr ||
@@ -4511,7 +4538,7 @@ bool CaptureDrawData(DrawSnapshot **snapshot)
     if (draw_data->Textures != nullptr)
     {
         for (ImTextureData *tex : *draw_data->Textures)
-        {
+            {
             if (tex->Status == ImTextureStatus_OK ||
                 (tex->Status == ImTextureStatus_WantDestroy &&
                  tex->UnusedFrames < kRetiredTextureFrames))
@@ -4571,7 +4598,7 @@ bool PrepareDrawDataFrom(const DrawSnapshot *snapshot,
 {
     if (snapshot == nullptr || !snapshot->data.Valid ||
         snapshot->data.CmdListsCount == 0 || command_buffer == nullptr)
-    {
+        {
         return false;
     }
     ImGui_ImplSDLGPU3_PrepareDrawData(const_cast<ImDrawData *>(&snapshot->data),
