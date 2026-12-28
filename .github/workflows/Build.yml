@@ -1,4 +1,4 @@
-name: Build MioPan
+name: Build MioPan (Android Only)
 
 on:
   push:
@@ -89,11 +89,11 @@ jobs:
     - name: Configure & Build MioPan Android ARM64 APK
       env:
         ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        CFLAGS: -fsigned-char
-        CXXFLAGS: -fsigned-char
       run: |
+        printf 'add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsigned-char>)\n' > "$RUNNER_TEMP/android_flags.cmake"
         cmake -S . -B build-android -G Ninja \
           -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+          -DCMAKE_PROJECT_INCLUDE="$RUNNER_TEMP/android_flags.cmake" \
           -DANDROID_ABI=arm64-v8a \
           -DANDROID_PLATFORM=android-24 \
           -DANDROID_STL=c++_shared \
@@ -102,6 +102,8 @@ jobs:
           -DMIOPAN_ANDROID_APK=ON \
           -DMIOPAN_ANDROID_MIN_SDK=24 \
           -DMIOPAN_ANDROID_TARGET_SDK=35
+        echo "=== Check cap_group_dat.c flags ==="
+        grep -A 2 -m 3 -F 'cap_group_dat.c' build-android/build.ninja || true
         cmake --build build-android --target MioPan-apk
 
     - name: Ensure & verify APK v1/v2/v3 signature
@@ -124,82 +126,3 @@ jobs:
         name: MioPan-android-arm64-v8a-apk
         if-no-files-found: error
         path: build-android/MioPan.apk
-
-  build:
-    needs: shaders
-    runs-on: ${{ matrix.sys.os }}
-    container: ${{ matrix.sys.container }}
-    strategy:
-      fail-fast: false
-      matrix:
-        sys:
-          - { os: windows-latest, name: windows }
-          - { os: ubuntu-latest, name: linux,
-              container: 'registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:bb30053d3cd19d35c76ae69b2790dbaa1430448006f8240cb6d7e723f2d1940e' }
-          - { os: macos-latest,   name: macos  }
-
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-
-    - name: Download compiled shaders
-      uses: actions/download-artifact@v4
-      with:
-        name: compiled-shaders
-        path: resources/shaders
-
-    - name: Set up MSYS2 (Windows)
-      if: ${{ matrix.sys.os == 'windows-latest' }}
-      uses: msys2/setup-msys2@v2
-      with:
-        msystem: MINGW64
-        update: true
-        install: >-
-          git
-          mingw-w64-x86_64-gcc
-          mingw-w64-x86_64-cmake
-          mingw-w64-x86_64-ninja
-
-    - name: Build (Windows / MinGW)
-      if: ${{ matrix.sys.os == 'windows-latest' }}
-      shell: msys2 {0}
-      run: |
-        git config --global --add safe.directory '*'
-        cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=OFF
-        cmake --build build --target MioPan
-
-    - name: Build (Linux / Steam Runtime)
-      if: ${{ matrix.sys.os == 'ubuntu-latest' }}
-      shell: bash
-      env:
-        CC: gcc-14
-        CXX: g++-14
-      run: |
-        git config --global --add safe.directory '*'
-        cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=OFF
-        cmake --build build --target MioPan
-
-    - name: Build (macOS)
-      if: ${{ matrix.sys.os == 'macos-latest' }}
-      run: |
-        cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=OFF
-        cmake --build build --config ${{ env.BUILD_TYPE }} --target MioPan
-
-    - name: Zip Windows App
-      if: ${{ matrix.sys.os == 'windows-latest' }}
-      working-directory: build
-      shell: pwsh
-      run: Compress-Archive -Path MioPan/* -DestinationPath MioPan_${{ matrix.sys.name }}_build.zip
-
-    - name: Zip macOS / Linux App
-      if: ${{ matrix.sys.os != 'windows-latest' }}
-      working-directory: build
-      run: zip -r MioPan_${{ matrix.sys.name }}_build.zip MioPan/*
-
-    - name: Upload build artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: MioPan-${{ matrix.sys.name }}-build
-        if-no-files-found: error
-        path: build/MioPan_${{ matrix.sys.name }}_build.zip
