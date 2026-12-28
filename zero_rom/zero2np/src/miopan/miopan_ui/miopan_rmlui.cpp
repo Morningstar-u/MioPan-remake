@@ -15,6 +15,7 @@
 #include "miopan_rml_menu_soul.h"
 #include "miopan_rml_menu_top.h"
 #include "miopan_rml_minimap.h"
+#include "miopan_obscura_hud.h"
 #include "miopan_rml_pause.h"
 #include "miopan_rml_save.h"
 #include "miopan_rml_savepoint.h"
@@ -57,7 +58,7 @@ constexpr const char *kFontFiles[] = {
     "resources/fonts/CrimsonText-Regular.ttf",
     "resources/fonts/PanUi-Regular.ttf",
     "resources/fonts/CrimsonText-SemiBold.ttf",
-    "resources/fonts/CrimsonText-Bold.ttf",
+"resources/fonts/CrimsonText-Bold.ttf",
     "resources/fonts/CrimsonText-Italic.ttf",
 };
 
@@ -177,8 +178,7 @@ struct RmlState
 
     /* The UI holding the controls -- see UpdateControlHold(). */
     bool holding_controls = false;
-
-    /* Navigation, per direction: what holds it, the key that does when it is
+/* Navigation, per direction: what holds it, the key that does when it is
      * one, and when the next repeat is due. */
     bool nav_held[kNavSources][4] = {};
     SDL_Scancode nav_key[4] = {};
@@ -237,7 +237,7 @@ void Drop(const std::vector<SDL_GPUTexture *> &textures)
  * RmlUi asks for a texture in the middle of laying a frame out, long before
  * there is a frame command buffer to put it in. */
 SDL_GPUTexture *CreateTexture(const Uint8 *pixels, int width, int height,
-                              int pitch)
+int pitch)
 {
     if (g_rml.device == nullptr || pixels == nullptr || width <= 0 ||
         height <= 0)
@@ -357,7 +357,7 @@ bool EnsureTransferBuffer(Uint32 size)
     {
         SDL_ReleaseGPUTransferBuffer(g_rml.device, g_rml.transfer_buffer);
         g_rml.transfer_buffer = nullptr;
-    }
+        }
 
     SDL_GPUTransferBufferCreateInfo info{};
     info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -417,7 +417,6 @@ public:
         return length < 0 ? 0 : (size_t)length;
     }
 };
-
 class SystemInterface final : public Rml::SystemInterface
 {
 public:
@@ -477,7 +476,7 @@ public:
 };
 
 /* Records rather than draws: see the header.  Clip masks, layers, filters and
- * shaders are left at RmlUi's defaults, which ignore them -- nothing the
+* shaders are left at RmlUi's defaults, which ignore them -- nothing the
  * menus need yet. */
 class RenderInterface final : public Rml::RenderInterface
 {
@@ -537,7 +536,7 @@ public:
         {
             frame.textures.push_back(texture);
         }
-    }
+        }
 
     Rml::TextureHandle LoadTexture(Rml::Vector2i &dimensions,
                                    const Rml::String &source) override
@@ -597,7 +596,7 @@ public:
         }
 
         SDL_GPUTexture *texture = CreateTexture((const Uint8 *)rgba->pixels,
-                                                rgba->w, rgba->h, rgba->pitch);
+        rgba->w, rgba->h, rgba->pitch);
         if (texture != nullptr)
         {
             dimensions = {rgba->w, rgba->h};
@@ -657,7 +656,6 @@ public:
             transform != nullptr ? *transform : Rml::Matrix4f::Identity();
     }
 };
-
 bool CreateGpuResources(SDL_GPUTextureFormat format)
 {
     SDL_GPUVertexBufferDescription vertex_buffer{};
@@ -717,7 +715,7 @@ bool CreateGpuResources(SDL_GPUTextureFormat format)
     sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
     sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
     /* Wrapping, as RmlUi's own backends sample: an image decorator with
-     * `repeat` tiles by running its texture coordinates past 1. */
+        * `repeat` tiles by running its texture coordinates past 1. */
     sampler.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     sampler.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
@@ -837,7 +835,7 @@ Rml::Input::KeyIdentifier ToRmlKey(SDL_Keycode key)
     case SDLK_DELETE: return KI_DELETE;
     case SDLK_INSERT: return KI_INSERT;
     case SDLK_HOME: return KI_HOME;
-    case SDLK_END: return KI_END;
+        case SDLK_END: return KI_END;
     case SDLK_PAGEUP: return KI_PRIOR;
     case SDLK_PAGEDOWN: return KI_NEXT;
     default: return KI_UNKNOWN;
@@ -897,7 +895,7 @@ void SetNavHeld(int direction, NavSource from, bool held)
 {
     bool &source = g_rml.nav_held[from][direction];
     if (source == held)
-    {
+        {
         return;
     }
     const bool was = NavHeld(direction);
@@ -956,8 +954,8 @@ int KeyDirection(const SDL_KeyboardEvent &key)
     const Rml::Input::KeyIdentifier rml = ToRmlKey(key.key);
     if (rml != Rml::Input::KI_UNKNOWN &&
         !(rml >= Rml::Input::KI_0 && rml <= Rml::Input::KI_Z))
-    {
-        return -1;
+{
+return -1;
     }
     for (int stick = 0; stick < 2; stick++)
     {
@@ -1077,7 +1075,7 @@ Rml::Vector2i ToContext(float x, float y)
     if (!(density > 0.0f))
     {
         density = 1.0f;
-    }
+        }
     return {(int)std::lround(x * density) - g_rml.frame.origin_x,
             (int)std::lround(y * density) - g_rml.frame.origin_y};
 }
@@ -1197,7 +1195,7 @@ void DispatchEvent(const SDL_Event &event)
             g_rml.stick_x = value;
         }
         else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)
-        {
+            {
             g_rml.stick_y = value;
         }
         else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
@@ -1257,7 +1255,7 @@ void UpdateControlHold()
     {
         g_rml.holding_controls = holding;
         MioPan_InputSetMenuSuppressed(holding ? 1 : 0);
-    }
+        }
 }
 
 void ReleaseGpuResources()
@@ -1316,7 +1314,6 @@ SystemInterface g_system_interface;
 RenderInterface g_render_interface;
 FileInterface g_file_interface;
 }
-
 namespace MioPanRml
 {
 bool Init(SDL_Window *window, SDL_GPUDevice *device, SDL_GPUTextureFormat format,
@@ -1392,11 +1389,13 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device, SDL_GPUTextureFormat format
     MioPanRmlMenuCamera::Init(g_rml.context);
     MioPanRmlMenuCamEdit::Init(g_rml.context);
     MioPanRmlMinimap::Init(g_rml.context);
+    MioPanObscuraHud::Init(g_rml.context);
     return true;
 }
 
 void Shutdown()
 {
+    MioPanObscuraHud::Shutdown();
     MioPanRmlMinimap::Shutdown();
     MioPanRmlMenuCamEdit::Shutdown();
     MioPanRmlMenuCamera::Shutdown();
@@ -1434,7 +1433,7 @@ void ProcessEvent(const SDL_Event *event)
     if (g_rml.context == nullptr || event == nullptr)
     {
         return;
-    }
+        }
     if (WantsInput() && !MioPanUi::CapturesEvent(*event))
     {
         /* A binding being chosen takes the press as it is, before it turns
@@ -1485,6 +1484,7 @@ void Frame()
     MioPanRmlMenuCamera::Frame();
     MioPanRmlMenuCamEdit::Frame();
     MioPanRmlMinimap::Frame();
+    MioPanObscuraHud::Frame();
     g_rml.context->Update();
 
     DrawSnapshot &frame = g_rml.frame;
@@ -1553,7 +1553,7 @@ const char *PadButtonName(SDL_GamepadButton button)
         }
         const SDL_GamepadType type = SDL_GetGamepadType(pad);
         playstation = type == SDL_GAMEPAD_TYPE_PS3 ||
-                      type == SDL_GAMEPAD_TYPE_PS4 ||
+            type == SDL_GAMEPAD_TYPE_PS4 ||
                       type == SDL_GAMEPAD_TYPE_PS5;
     }
 
@@ -1733,7 +1733,7 @@ void RenderDrawData(const DrawSnapshot *snapshot,
                 list.origin_x + command.scissor_region.Left(),
                 list.origin_y + command.scissor_region.Top(),
                 command.scissor_region.Width(),
-                command.scissor_region.Height()};
+            command.scissor_region.Height()};
             if (!SDL_GetRectIntersection(&region, &whole, &scissor))
             {
                 continue;
