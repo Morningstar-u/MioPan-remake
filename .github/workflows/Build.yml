@@ -85,7 +85,7 @@ jobs:
         yes | sdkmanager --licenses > /dev/null || true
         sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
         sudo apt-get update && sudo apt-get install -y zip ninja-build cmake
-        - name: Patch AndroidManifest & miopan_paths.cpp for Download/MioPan
+    - name: Patch AndroidManifest & miopan_paths.cpp for Download/MioPan
       run: |
         python3 - <<'PY'
         from pathlib import Path
@@ -394,7 +394,7 @@ jobs:
             (r"\(int\)setLoadImageTags\(", "(int)(uintptr_t)setLoadImageTags("),
         ], add_stdint=True)
         PY
-        - name: Patch miopan_renderer.cpp (TexOverride, GLB Head, UE5 Pipeline)
+    - name: Patch miopan_renderer.cpp (TexOverride, GLB Head, UE5 Pipeline)
       run: |
         python3 - <<'PY'
         from pathlib import Path
