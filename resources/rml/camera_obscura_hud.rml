@@ -1,0 +1,31 @@
+<rml>
+<head>
+    <title>Camera Obscura HUD</title>
+    <link type="text/rcss" href="theme.rcss"/>
+    <link type="text/rcss" href="camera_obscura_hud.rcss"/>
+</head>
+<body id="obscura-hud">
+    <div id="aperture">
+        <div class="corner tl"></div>
+        <div class="corner tr"></div>
+        <div class="corner bl"></div>
+        <div class="corner br"></div>
+        <div id="reticle">
+            <div class="ring outer"></div>
+            <div class="ring inner"></div>
+            <div id="focal-0" class="focal-node"></div>
+            <div id="focal-1" class="focal-node"></div>
+            <div id="focal-2" class="focal-node"></div>
+        </div>
+        <div id="filament-bar">
+            <div id="filament-arrow"></div>
+            <div id="filament-glow"></div>
+        </div>
+        <div id="flash-banner" class="hidden"></div>
+    </div>
+    <div id="film-badge">
+        <span id="film-type">TYPE-07</span>
+        <span id="film-count">∞</span>
+    </div>
+</body>
+</rml>
