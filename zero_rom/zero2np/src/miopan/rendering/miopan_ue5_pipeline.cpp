@@ -45,6 +45,7 @@ struct PuddleUniforms
     float render_size[4];
     float flags[4];
 };
+
 struct GtaoUniforms
 {
     float render_size[4];
@@ -54,7 +55,7 @@ struct GtaoUniforms
 
 struct GodRayUniforms
 {
-    float moon_screen_pos[4];
+float moon_screen_pos[4];
     float moon_color[4];
     float ray_params[4];
 };
@@ -100,7 +101,7 @@ struct Ue5State
     SDL_GPUGraphicsPipeline *pipe_kawase_down = nullptr;
     SDL_GPUGraphicsPipeline *pipe_kawase_up = nullptr;
     SDL_GPUGraphicsPipeline *pipe_katana = nullptr;
-Uint32 width = 0;
+    Uint32 width = 0;
     Uint32 height = 0;
     Uint32 planar_w = 0;
     Uint32 planar_h = 0;
@@ -112,7 +113,8 @@ Uint32 width = 0;
     SDL_GPUTexture *bloom_up[kBloomMips] = {};
     SDL_GPUTexture *black_tex = nullptr;
     SDL_GPUTexture *white_tex = nullptr;
-    bool dummy_uploaded = false;
+
+bool dummy_uploaded = false;
     uint32_t frame_index = 0;
     MioPan_Ue5Settings cfg{};
 };
@@ -170,7 +172,7 @@ SDL_GPUShader *LoadShader(const char *stem, SDL_GPUShaderStage stage,
     if ((supported & SDL_GPU_SHADERFORMAT_SPIRV) != 0)
     {
         dir = "spirv"; ext = "spv"; fmt = SDL_GPU_SHADERFORMAT_SPIRV;
-    }
+        }
     else if ((supported & SDL_GPU_SHADERFORMAT_DXIL) != 0)
     {
         dir = "dxil"; ext = "dxil"; fmt = SDL_GPU_SHADERFORMAT_DXIL;
@@ -181,6 +183,7 @@ SDL_GPUShader *LoadShader(const char *stem, SDL_GPUShaderStage stage,
     }
     else
     {
+        SDL_Log("MioPan UE5: no supported shader format for %s", stem);
         return nullptr;
     }
 
@@ -196,6 +199,7 @@ SDL_GPUShader *LoadShader(const char *stem, SDL_GPUShaderStage stage,
     void *code = SDL_LoadFile(full, &code_size);
     if (code == nullptr || code_size == 0)
     {
+        SDL_Log("MioPan UE5: failed to read shader %s: %s", full, SDL_GetError());
         if (code != nullptr)
         {
             SDL_free(code);
@@ -211,9 +215,15 @@ SDL_GPUShader *LoadShader(const char *stem, SDL_GPUShaderStage stage,
     info.num_samplers = num_samplers;
     info.num_uniform_buffers = num_uniforms;
     SDL_GPUShader *shader = SDL_CreateGPUShader(g_ue5.device, &info);
+    if (shader == nullptr)
+    {
+        SDL_Log("MioPan UE5: SDL_CreateGPUShader failed for %s: %s",
+                rel, SDL_GetError());
+    }
     SDL_free(code);
     return shader;
 }
+
 SDL_GPUGraphicsPipeline *CreateFullscreenPipeline(SDL_GPUShader *vs,
                                                   SDL_GPUShader *ps,
                                                   SDL_GPUTextureFormat color_fmt,
@@ -259,6 +269,7 @@ SDL_GPUTexture *CreateRenderTarget(Uint32 w, Uint32 h, SDL_GPUTextureFormat fmt)
     info.num_levels = 1;
     return SDL_CreateGPUTexture(g_ue5.device, &info);
 }
+
 void ReleaseTargets()
 {
     if (g_ue5.device == nullptr)
@@ -312,6 +323,7 @@ void EnsureTargets(Uint32 w, Uint32 h)
         mh = std::max<Uint32>(1, mh / 2);
     }
 }
+
 void EnsureDummyTextures(SDL_GPUCommandBuffer *cmd)
 {
     if (g_ue5.dummy_uploaded || g_ue5.device == nullptr)
@@ -386,12 +398,13 @@ void RunFullscreenPass(SDL_GPUCommandBuffer *cmd,
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
 }
+
 } // namespace
 
 extern "C" {
 
 int MioPan_Ue5Init(SDL_GPUDevice *device,
-                   SDL_GPUTextureFormat color_format,
+SDL_GPUTextureFormat color_format,
                    SDL_GPUTextureFormat depth_format)
 {
     MioPan_Ue5Shutdown();
@@ -419,7 +432,23 @@ int MioPan_Ue5Init(SDL_GPUDevice *device,
     near_s.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
     g_ue5.nearest_clamp = SDL_CreateGPUSampler(device, &near_s);
 
+    if (g_ue5.linear_clamp == nullptr || g_ue5.nearest_clamp == nullptr)
+    {
+        SDL_Log("MioPan UE5: failed to create samplers: %s", SDL_GetError());
+        MioPan_Ue5Shutdown();
+        return 0;
+    }
+
     g_ue5.vs_present = LoadShader("present.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
+    g_ue5.ps_katana = LoadShader("miopan_post_katana.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 1);
+    g_ue5.pipe_katana = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_katana, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
+    if (g_ue5.pipe_katana == nullptr)
+    {
+        SDL_Log("MioPan UE5: failed to initialize required Katana post pipeline: %s", SDL_GetError());
+        MioPan_Ue5Shutdown();
+        return 0;
+    }
+
     g_ue5.vs_sky = LoadShader("miopan_sky_dome.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     g_ue5.ps_sky = LoadShader("miopan_sky_dome.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
     g_ue5.ps_puddle = LoadShader("miopan_puddle_ssr.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
@@ -427,17 +456,36 @@ int MioPan_Ue5Init(SDL_GPUDevice *device,
     g_ue5.ps_godray = LoadShader("miopan_volumetric_moon.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
     g_ue5.ps_kawase_down = LoadShader("miopan_kawase_down.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     g_ue5.ps_kawase_up = LoadShader("miopan_kawase_up.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
-    g_ue5.ps_katana = LoadShader("miopan_post_katana.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 1);
 
     g_ue5.pipe_sky = CreateFullscreenPipeline(g_ue5.vs_sky, g_ue5.ps_sky, color_format, depth_format, true);
+    if (g_ue5.pipe_sky == nullptr)
+    {
+        SDL_Log("MioPan UE5: WARNING sky dome pipeline unavailable, skipping feature.");
+    }
     g_ue5.pipe_puddle = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_puddle, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
+    if (g_ue5.pipe_puddle == nullptr)
+    {
+        SDL_Log("MioPan UE5: WARNING puddle SSR pipeline unavailable, skipping feature.");
+    }
     g_ue5.pipe_gtao = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_gtao, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
+    if (g_ue5.pipe_gtao == nullptr)
+    {
+        SDL_Log("MioPan UE5: WARNING GTAO-Lite pipeline unavailable, skipping feature.");
+    }
     g_ue5.pipe_godray = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_godray, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
+    if (g_ue5.pipe_godray == nullptr)
+    {
+        SDL_Log("MioPan UE5: WARNING volumetric moon ray pipeline unavailable, skipping feature.");
+    }
     g_ue5.pipe_kawase_down = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_kawase_down, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
     g_ue5.pipe_kawase_up = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_kawase_up, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
-    g_ue5.pipe_katana = CreateFullscreenPipeline(g_ue5.vs_present, g_ue5.ps_katana, color_format, SDL_GPU_TEXTUREFORMAT_INVALID, false);
-    return (g_ue5.pipe_katana != nullptr) ? 1 : 0;
+    if (g_ue5.pipe_kawase_down == nullptr || g_ue5.pipe_kawase_up == nullptr)
+    {
+        SDL_Log("MioPan UE5: WARNING bloom pipeline unavailable, skipping feature.");
+    }
+    return 1;
 }
+
 void MioPan_Ue5Shutdown(void)
 {
     ReleaseTargets();
@@ -474,7 +522,6 @@ void MioPan_Ue5GetSettings(MioPan_Ue5Settings *out_settings)
         *out_settings = g_ue5.cfg;
     }
 }
-
 SDL_GPUTexture *MioPan_Ue5GetPlanarTarget(Uint32 scene_w, Uint32 scene_h)
 {
     if (g_ue5.device == nullptr)
@@ -526,6 +573,7 @@ void MioPan_Ue5BuildMirrorViewProj(const float view_4x4[16],
     glm_mat4_mul(proj, mirrored_view, vp);
     std::memcpy(out_mirror_vp, &vp[0][0], sizeof(float) * 16u);
 }
+
 void MioPan_Ue5RenderSkyDome(SDL_GPUCommandBuffer *cmd,
                              SDL_GPURenderPass *scene_pass,
                              const MioPan_Ue5FrameContext *ctx)
@@ -604,7 +652,8 @@ void MioPan_Ue5RenderPostPasses(SDL_GPUCommandBuffer *cmd,
                           binds, 3, &pu, sizeof(pu));
         working_color = g_ue5.puddle_tex;
     }
-  SDL_GPUTexture *ao_srv = g_ue5.white_tex;
+
+    SDL_GPUTexture *ao_srv = g_ue5.white_tex;
     if (g_ue5.cfg.enable_gtao_lite && g_ue5.pipe_gtao != nullptr)
     {
         GtaoUniforms au{};
@@ -652,6 +701,18 @@ void MioPan_Ue5RenderPostPasses(SDL_GPUCommandBuffer *cmd,
     SDL_GPUTexture *bloom_srv = g_ue5.black_tex;
     if (g_ue5.cfg.enable_bloom && g_ue5.pipe_kawase_down != nullptr && g_ue5.pipe_kawase_up != nullptr)
     {
+        Uint32 mip_w[kBloomMips] = {};
+        Uint32 mip_h[kBloomMips] = {};
+        Uint32 mw = g_ue5.planar_w;
+        Uint32 mh = g_ue5.planar_h;
+        for (int i = 0; i < kBloomMips; ++i)
+        {
+            mip_w[i] = mw;
+            mip_h[i] = mh;
+            mw = std::max<Uint32>(1, mw / 2);
+            mh = std::max<Uint32>(1, mh / 2);
+        }
+
         SDL_GPUTexture *src = working_color;
         Uint32 sw = g_ue5.width;
         Uint32 sh = g_ue5.height;
@@ -666,22 +727,26 @@ void MioPan_Ue5RenderPostPasses(SDL_GPUCommandBuffer *cmd,
             RunFullscreenPass(cmd, g_ue5.bloom_down[i], g_ue5.pipe_kawase_down,
                               &bind, 1, &ku, sizeof(ku));
             src = g_ue5.bloom_down[i];
-            sw = std::max<Uint32>(1, sw / 2);
-            sh = std::max<Uint32>(1, sh / 2);
+            sw = mip_w[i];
+            sh = mip_h[i];
         }
+
+        SDL_GPUTexture *up_src = g_ue5.bloom_down[kBloomMips - 1];
         for (int i = kBloomMips - 1; i > 0; --i)
         {
             KawaseUniforms ku{};
-            ku.texel_offset[0] = 1.0f / std::max(1.0f, (float)(g_ue5.planar_w >> i));
-            ku.texel_offset[1] = 1.0f / std::max(1.0f, (float)(g_ue5.planar_h >> i));
+            ku.texel_offset[0] = 1.0f / std::max(1.0f, (float)mip_w[i]);
+            ku.texel_offset[1] = 1.0f / std::max(1.0f, (float)mip_h[i]);
             ku.texel_offset[2] = 1.0f;
-            const SDL_GPUTextureSamplerBinding bind{g_ue5.bloom_down[i], g_ue5.linear_clamp};
+            const SDL_GPUTextureSamplerBinding bind{up_src, g_ue5.linear_clamp};
             RunFullscreenPass(cmd, g_ue5.bloom_up[i - 1], g_ue5.pipe_kawase_up,
                               &bind, 1, &ku, sizeof(ku));
+            up_src = g_ue5.bloom_up[i - 1];
         }
-        bloom_srv = g_ue5.bloom_up[0];
+        bloom_srv = up_src;
     }
-  KatanaPostUniforms kp{};
+
+    KatanaPostUniforms kp{};
     std::memcpy(kp.inv_view_proj, ctx->inv_view_proj, sizeof(kp.inv_view_proj));
     std::memcpy(kp.camera_pos, ctx->camera_pos, 12);
     kp.camera_pos[3] = g_ue5.cfg.time_sec;
