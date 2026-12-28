@@ -1,0 +1,126 @@
+body
+{
+    pointer-events: none;
+    background-color: #00000000;
+}
+
+#aperture
+{
+    position: absolute;
+    left: 10%;
+    top: 8%;
+    right: 10%;
+    bottom: 10%;
+    border: 1dp #d8c29055;
+}
+
+.corner
+{
+    position: absolute;
+    width: 28dp;
+    height: 28dp;
+    border-color: #f0dfb4cc;
+}
+.corner.tl { left: -1dp; top: -1dp; border-left: 2dp; border-top: 2dp; }
+.corner.tr { right: -1dp; top: -1dp; border-right: 2dp; border-top: 2dp; }
+.corner.bl { left: -1dp; bottom: -1dp; border-left: 2dp; border-bottom: 2dp; }
+.corner.br { right: -1dp; bottom: -1dp; border-right: 2dp; border-bottom: 2dp; }
+
+#reticle
+{
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 148dp;
+    height: 148dp;
+    margin-left: -74dp;
+    margin-top: -74dp;
+}
+
+.ring
+{
+    position: absolute;
+    border-radius: 50%;
+    border: 1dp #efe2c099;
+}
+.ring.outer { left: 0; top: 0; right: 0; bottom: 0; }
+.ring.inner { left: 24dp; top: 24dp; right: 24dp; bottom: 24dp; border-color: #e8b870aa; }
+
+.focal-node
+{
+    position: absolute;
+    width: 10dp;
+    height: 10dp;
+    border-radius: 50%;
+    border: 1dp #e6cf98cc;
+    background-color: #1c100888;
+}
+.focal-node.charged { background-color: #ff5430ee; border-color: #ffdcb0ff; }
+#focal-0 { left: 69dp; top: -5dp; }
+#focal-1 { left: 10dp; bottom: 18dp; }
+#focal-2 { right: 10dp; bottom: 18dp; }
+
+#filament-bar
+{
+    position: absolute;
+    left: 50%;
+    bottom: 8dp;
+    width: 140dp;
+    height: 12dp;
+    margin-left: -70dp;
+    border: 1dp #a8884c88;
+    background-color: #0b0606aa;
+}
+
+#filament-glow
+{
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background-color: #c82234dd;
+}
+
+#filament-arrow
+{
+    position: absolute;
+    top: -12dp;
+    left: 50%;
+    width: 10dp;
+    height: 10dp;
+    margin-left: -5dp;
+    border-left: 2dp #ffd5a0;
+    border-top: 2dp #ffd5a0;
+    transform: rotate(45deg);
+}
+
+#flash-banner
+{
+    position: absolute;
+    left: 50%;
+    top: 14dp;
+    width: 240dp;
+    margin-left: -120dp;
+    text-align: center;
+    font-size: 16dp;
+    font-weight: bold;
+    letter-spacing: 3dp;
+    color: #fff2cc;
+    font-effect: glow(1dp 4dp 0dp 0dp #ff2e38cc);
+}
+
+#film-badge
+{
+    position: absolute;
+    right: 26dp;
+    bottom: 18dp;
+    padding: 4dp 10dp;
+    border: 1dp #b8913eaa;
+    background-color: #0b0706bb;
+    font-size: 13dp;
+    letter-spacing: 1.5dp;
+    color: #f4e8ce;
+}
+
+#film-count { margin-left: 10dp; color: #ffcf7a; }
