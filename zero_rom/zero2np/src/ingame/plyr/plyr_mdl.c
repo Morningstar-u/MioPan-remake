@@ -4,11 +4,6 @@
  *  Player model resource management, animation transitions, coordinate
  *  generation, lighting, shadowing, accessory drawing, and neck control.
  *
- *  The original source had a .c suffix but was compiled as C++.  Runtime
- *  resource handles below are native pointers.  The 32-bit relative fields in
- *  SGD and MOT file structures remain 32-bit and are resolved by their own
- *  file-layout wrappers.
- *
  *  Reconstructed from the Feb 6 2004 prototype (SLES_523.84).
  * ======================================================================== */
 
@@ -30,6 +25,7 @@
 #include "../../graphics/graph3d/g3dGeom.h"
 #include "../camera/first_person_camera.h"      /* PORT: FirstPersonViewActive */
 #include "../camera/third_person_camera.h"      /* PORT: ThirdPersonHidesPlayer */
+#include "../../miopan/gameplay/miopan_remake_camera.h" /* PORT: TAHAP 12 */
 #include "../../miopan/rendering/miopan_renderer.h" /* PORT: MioPan_RendererRt* */
 #include "../../graphics/graph3d/g3dLight.h"
 #include "../../graphics/graph3d/g3ddbg.h"
@@ -53,7 +49,6 @@
 #include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
 #include "../../miopan/os/miopan_redraw.h"   /* PORT */
 #include "../../graphics/motion/accessory.h"
-
 struct MDL_REQ_SAVE
 {
     int mMdlNo;
@@ -109,7 +104,6 @@ static void PlyrNeckFrameInit(void);
 static void PlyrNeckInit(void);
 static void PlyrNeckMain(void);
 static LOOK_AT_PARAM *PlyrNeckGetParam(void);
-
 void PLYR_PLYR_DATA::Init()
 {
     plyr_cam_alpha = 0;
@@ -175,7 +169,6 @@ int PLYR_PLYR_DATA::IsReady()
     }
     return (int)ret;
 }
-
 void PLYR_PLYR_DATA::Release()
 {
     if (plyr_init_ok != 0)
@@ -238,7 +231,6 @@ void ReqPlayerMim(int no, int rev)
         mimRequestNum(ani_ctrl, no, (u_char)rev);
     }
 }
-
 void ReqPlayerMimContinue(int no, int rev)
 {
     ANI_CTRL *ani_ctrl = plyr_data.GetAniCtrl();
@@ -289,7 +281,6 @@ static int IsPlayerFinderAnime(int anime_no)
 {
     return anime_no >= 0x18 && anime_no <= 0x39;
 }
-
 void ReqPlayerAnime(u_char flame)
 {
     if (IsReadyPlyrMdl() == 0)
@@ -434,7 +425,7 @@ static int PlayerInterpFlame(ANI_CTRL *ani_ctrl, int now_anm, int next_anm)
             tmp = tmp * 5.0f + 5.0f;
         }
         else
-        {
+            {
             if ((unsigned int)(now_anm - 2) < 4 &&
                 next_anm >= run_start && next_anm <= ani_run + 9)
             {
@@ -507,7 +498,6 @@ void plyr_mdlGetMATRIX(float (*mtx)[4], int bone_no)
         sceVu0CopyMatrix(mtx, cp[bone_no].matLocalWorld);
     }
 }
-
 void CalcGirlCoord(int pause_flg)
 {
     (void)pause_flg;
@@ -553,10 +543,35 @@ void CalcGirlCoord(int pause_flg)
     cp->matCoord[0][0] = 25.0f;
     cp->matCoord[1][1] = 25.0f;
     cp->matCoord[2][2] = 25.0f;
-
     const float pi = 3.1415927410125732f;
     const float two_pi = 6.2831854820251465f;
-    float grot = plyr_wrk.cmn_wrk.mbox.rot[1] + pi;
+    float yaw = plyr_wrk.cmn_wrk.mbox.rot[1];
+    {
+        MioPan_RemakeCamConfig remake_cfg;
+        MioPan_RemakeCamOutput remake_out;
+        MioPan_RemakeCamGetConfig(&remake_cfg);
+        MioPan_RemakeCamGetLastOutput(&remake_out);
+
+        const int active_mode =
+            (plyr_wrk.cmn_wrk.mode == 0 || plyr_wrk.cmn_wrk.mode == 5 ||
+             plyr_wrk.cmn_wrk.mode == 6 || plyr_wrk.cmn_wrk.mode == 7);
+
+        if (remake_cfg.enabled != 0 &&
+            remake_cfg.bypass_fixed_cuts != 0 &&
+            remake_out.fov_deg > 0.0f &&
+            pause_flg == 0 &&
+            plyr_wrk.move_lock_cnt == 0 &&
+            GetSynchroModeFlg() == 0 &&
+            active_mode)
+        {
+            yaw = remake_out.player_yaw_rad;
+            if (MioPan_Forecasting() == 0)
+            {
+                plyr_wrk.cmn_wrk.mbox.rot[1] = yaw;
+            }
+        }
+    }
+    float grot = yaw + pi;
     if (grot > pi)
     {
         grot -= two_pi;
@@ -577,9 +592,7 @@ void CalcGirlCoord(int pause_flg)
     GetPlyrAcsLightPos(plyr_wrk.spot_pos, ani_ctrl);
 }
 
-/* PORT: the two halves of drawing her between two frames (miopan_forecast.h).
- * First the pose the next frame will have, keeping the one the last frame had;
- * then part of the way from that one to this. */
+/* PORT: two halves of drawing her between two frames (miopan_forecast.h). */
 int PlyrForecastPose(void)
 {
     if (plyr_wrk.move_lock_cnt != 0 || IsReadyPlyrMdl() == 0)
@@ -605,7 +618,6 @@ void PlyrForecastPoseBlend(float share)
     GetMdlNeckPos(plyr_wrk.cmn_wrk.headpos, ani_ctrl, (u_short)ani_ctrl->mdl_no);
     GetPlyrAcsLightPos(plyr_wrk.spot_pos, ani_ctrl);
 }
-
 void playerUseDoorLight(int b)
 {
     s_bUseDoorLight = b;
@@ -672,7 +684,6 @@ void playerSetLight(const float *vPosition,
 
     gra3dSetLightData(&LD, nullptr);
 }
-
 GRA3DEMULATIONLIGHTDATACREATIONDATA *_GetEmulationLightdataCreationDataRef(void)
 {
     static GRA3DEMULATIONLIGHTDATACREATIONDATA aELDCD_MIO[2];
@@ -696,10 +707,6 @@ GRA3DEMULATIONLIGHTDATACREATIONDATA *_GetEmulationLightdataCreationDataRef(void)
         aELDCD_MIO[PFT_HAND].bEnableSelfreflection = 1;
         aELDCD_MIO[PFT_HAND].bEmulateSelfreflection = 1;
 
-        /* .rodata 3ee800 / 3ee7fc: 0.3, 0.1, 0.1 -- the earlier pass had 0.22
-         * for the green and blue.  Dead either way, because the tail below
-         * rewrites all three from debug_var.fStaticDirLightColStep* on every
-         * call (DebugInit seeds those with the same 0.3 / 0.1 / 0.1). */
         aELDCD_MIO[PFT_STEP].vStaticDirLightColor[0] = 0.3f;
         aELDCD_MIO[PFT_STEP].vStaticDirLightColor[1] = 0.1f;
         aELDCD_MIO[PFT_STEP].vStaticDirLightColor[2] = 0.1f;
@@ -723,7 +730,6 @@ GRA3DEMULATIONLIGHTDATACREATIONDATA *_GetEmulationLightdataCreationDataRef(void)
 
     return &aELDCD_MIO[(int)playerGetFlashlightType()];
 }
-
 int playerCalcAlpha(const ANI_CTRL *pAC)
 {
     if (pAC == nullptr || pAC->base_p == nullptr || pAC->base_p->coordp == nullptr)
@@ -798,7 +804,6 @@ void PlayerDrawUnlock(void)
 {
     plyr_data.DrawUnlock();
 }
-
 void DrawGirl(void)
 {
     if (MioPan_DrawingAhead() != 0)
@@ -810,17 +815,24 @@ void DrawGirl(void)
         return;
     }
 
-    /* PORT: the first-person view is her own eye, inside her head.  Her
-     * shadow, drawn apart from this, stays on the floor.  Over her shoulder
-     * she goes when a wall has pushed the camera up against her. */
-    if (FirstPersonViewActive() != 0 || ThirdPersonHidesPlayer() != 0)
+    /* PORT: hide mesh in FPV, wall squeeze, or remake camera FPV/squeeze.
+     * Her shadow, drawn apart from this, stays on the floor. */
+    MioPan_RemakeCamConfig remake_cfg;
+    MioPan_RemakeCamOutput remake_out;
+    MioPan_RemakeCamGetConfig(&remake_cfg);
+    MioPan_RemakeCamGetLastOutput(&remake_out);
+    const int remake_hides_player =
+        (remake_cfg.enabled != 0 &&
+         remake_out.fov_deg > 0.0f &&
+         remake_out.hide_player_mesh != 0);
+
+    if (FirstPersonViewActive() != 0 || ThirdPersonHidesPlayer() != 0 ||
+        remake_hides_player != 0)
     {
         return;
     }
 
     gra3dLightEnablePush();
-    /* PORT: tag her meshes for the ray-traced shadows, so the lights she
-     * carries are not eclipsed by her own body. */
     MioPan_RendererRtBeginPlayer();
 
     float work_amb[4];
@@ -889,7 +901,6 @@ void DrawGirl(void)
     gra3dLightEnablePop();
     gra3dApplyLight();
 }
-
 static void LeftHandCtrl(SGDCOORDINATE *cp)
 {
     const float hand_rot_scale = 0.22f;
@@ -958,7 +969,6 @@ void SetPlyrNeckFlg(int flg)
 {
     plyr_neck_flg = flg;
 }
-
 static void PlyrNeckMain(void)
 {
     plyr_neck_now_param.enable = plyr_neck_flg;
@@ -1030,10 +1040,6 @@ int plyr_mdlBankIsLoopSnd(int no)
     return 0;
 }
 
-/* PORT: the four getters below hand out a converted Xbox costume or accessory
- * only while its file is there (miopan/io/miopan_xbox_assets.h).  A save made
- * with one keeps its number; without the file it reads as the girl's own model
- * and no accessory, and the setters leave GameCostume as the save had it. */
 int GetPlyrMdlNo(void)
 {
     if (MioPan_XboxModelUsable(GameCostume.mPlyrMdlNo) == 0)
@@ -1043,10 +1049,7 @@ int GetPlyrMdlNo(void)
     return GameCostume.mPlyrMdlNo;
 }
 
-void SetPlyrMdlNo(int iMdlNo)
-{
-    GameCostume.mPlyrMdlNo = iMdlNo;
-}
+void SetPlyrMdlNo(int iMdlNo) { GameCostume.mPlyrMdlNo = iMdlNo; }
 
 int GetPlyrAcsNo(void)
 {
@@ -1058,10 +1061,7 @@ int GetPlyrAcsNo(void)
     return GameCostume.mPlyrAcsNo;
 }
 
-void SetPlyrAcsNo(int iMdlNo)
-{
-    GameCostume.mPlyrAcsNo = iMdlNo;
-}
+void SetPlyrAcsNo(int iMdlNo) { GameCostume.mPlyrAcsNo = iMdlNo; }
 
 int GetSisterMdlNo(void)
 {
@@ -1072,10 +1072,7 @@ int GetSisterMdlNo(void)
     return GameCostume.mSisterMdlNo;
 }
 
-void SetSisterMdlNo(int iMdlNo)
-{
-    GameCostume.mSisterMdlNo = iMdlNo;
-}
+void SetSisterMdlNo(int iMdlNo) { GameCostume.mSisterMdlNo = iMdlNo; }
 
 int GetSisterAcsNo(void)
 {
@@ -1087,10 +1084,7 @@ int GetSisterAcsNo(void)
     return GameCostume.mSisterAcsNo;
 }
 
-void SetSisterAcsNo(int iAcsNo)
-{
-    GameCostume.mSisterAcsNo = iAcsNo;
-}
+void SetSisterAcsNo(int iAcsNo) { GameCostume.mSisterAcsNo = iAcsNo; }
 
 void CostumeSetSave(MC_SAVE_DATA *data)
 {
@@ -1098,11 +1092,8 @@ void CostumeSetSave(MC_SAVE_DATA *data)
     data->addr = (u_char *)&GameCostume;
 }
 
-/* PORT: what drawing changes here, saved to draw a frame again. */
 MIOPAN_POSED(plyr_data);
 
-/* PORT: the bones a forecast poses (miopan_forecast.h), and the ones drawing
- * her shadow copies them to. */
 static void PlyrRedrawList(void)
 {
     if (IsReadyPlyrMdl() == 0)
