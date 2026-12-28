@@ -86,10 +86,39 @@ jobs:
         sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
         sudo apt-get update && sudo apt-get install -y zip ninja-build cmake
 
+    - name: Patch PS2 32-bit pointer casts for Clang ARM64
+      run: |
+        python3 - <<'PY'
+        import re
+        from pathlib import Path
+
+        p = Path("zero_rom/zero2np/src/graphics/graph3d/g3dDebug.c")
+        if p.exists():
+            s = p.read_text(encoding="utf-8")
+            if "stdint.h" not in s:
+                s = "#include <stdint.h>\n" + s
+            for old, new in [
+                ("(int)(pVC + 1)", "(int)(uintptr_t)(pVC + 1)"),
+                ("(int)piCur", "(int)(uintptr_t)piCur"),
+                ("(int)pDmaPacket", "(int)(uintptr_t)pDmaPacket"),
+                ("(int)pSendData", "(int)(uintptr_t)pSendData"),
+                ("(u_int)packet.pBase", "(u_int)(uintptr_t)packet.pBase"),
+            ]:
+                s = s.replace(old, new)
+            lines = []
+            for line in s.splitlines(keepends=True):
+                if "sceVif1PkInit(" in line:
+                    line = re.sub(r"\(u_int\)\s*(?!\(uintptr_t\))", "(u_int)(uintptr_t)", line)
+                lines.append(line)
+            p.write_text("".join(lines), encoding="utf-8")
+            print("Patched g3dDebug.c")
+        PY
+
     - name: Configure & Build MioPan Android ARM64 APK
       env:
         ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
       run: |
+        set -o pipefail
         printf 'add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsigned-char>)\n' > "$RUNNER_TEMP/android_flags.cmake"
         cmake -S . -B build-android -G Ninja \
           -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
@@ -102,9 +131,11 @@ jobs:
           -DMIOPAN_ANDROID_APK=ON \
           -DMIOPAN_ANDROID_MIN_SDK=24 \
           -DMIOPAN_ANDROID_TARGET_SDK=35
-        echo "=== Check cap_group_dat.c flags ==="
-        grep -A 2 -m 3 -F 'cap_group_dat.c' build-android/build.ninja || true
-        cmake --build build-android --target MioPan-apk
+        if ! cmake --build build-android --target MioPan-apk -- -k 0 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+          echo "=== RINGKASAN SEMUA ERROR ==="
+          grep -E "error:|FAILED:|undefined reference" "$RUNNER_TEMP/build.log" | head -n 120 || true
+          exit 1
+        fi
 
     - name: Ensure & verify APK v1/v2/v3 signature
       run: |
