@@ -53,7 +53,7 @@ void ApplyRmlState()
             g_hud.focal[i]->SetClass("charged", i < s.focal_charged_count);
         }
     }
-  if (g_hud.filament_glow != nullptr)
+    if (g_hud.filament_glow != nullptr)
     {
         char width_css[32];
         const float pct = std::clamp(s.filament_intensity, 0.0f, 1.0f) * 100.0f;
@@ -105,6 +105,7 @@ void ApplyRmlState()
 }
 
 } // namespace
+
 extern "C" {
 
 void MioPan_ObscuraHudUpdate(const MioPan_ObscuraHudState *state)
@@ -165,6 +166,11 @@ void Frame()
 {
     if (g_hud.doc == nullptr)
     {
+        if (!g_hud.requested)
+        {
+            g_hud.state.active = 0;
+        }
+        g_hud.requested = false;
         return;
     }
     if (g_hud.requested)
@@ -176,13 +182,18 @@ void Frame()
             g_hud.visible = true;
         }
     }
-    else if (g_hud.visible)
+    else
     {
-        g_hud.doc->Hide();
-        g_hud.visible = false;
+        if (g_hud.visible)
+        {
+            g_hud.doc->Hide();
+            g_hud.visible = false;
+        }
+        g_hud.state.active = 0;
     }
     g_hud.requested = false;
 }
+
 void DrawImGuiOverlay()
 {
     if (g_hud.state.active == 0)
