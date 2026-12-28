@@ -9,7 +9,6 @@
 #include <imgui.h>
 
 #define STB_IMAGE_IMPLEMENTATION
-#define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #include <stb_image.h>
 
@@ -47,6 +46,7 @@ std::unordered_set<uint64_t> g_dumped_hashes;
 std::unordered_set<uint64_t> g_existing_dump_checked;
 std::atomic<uint64_t> g_dumped_count{0};
 std::atomic<uint64_t> g_overridden_count{0};
+
 uint64_t HashMix(uint64_t hash, const void *data, size_t size)
 {
     const auto *bytes = static_cast<const unsigned char *>(data);
@@ -104,12 +104,12 @@ bool IsPngPath(const std::filesystem::path &path)
                           ext_u8.size());
     return ext.size() == 4 && SDL_strcasecmp(ext.c_str(), ".png") == 0;
 }
+
 bool FileExistsUtf8(const std::string &path)
 {
     std::error_code ec;
     return std::filesystem::is_regular_file(std::filesystem::u8path(path), ec);
 }
-
 void RebuildCustomIndexLocked()
 {
     g_custom_index.clear();
@@ -164,9 +164,10 @@ void StbWriteToVector(void *context, void *data, int size)
     const auto *src = static_cast<const unsigned char *>(data);
     out->insert(out->end(), src, src + size);
 }
+
 bool WritePngUtf8(const std::string &path,
                   const unsigned char *rgba,
-                  int width,
+int width,
                   int height)
 {
     std::vector<unsigned char> encoded;
@@ -223,13 +224,14 @@ unsigned char *DecodePngUtf8(const std::string &path, int *out_w, int *out_h)
         }
         SDL_Log("MioPan tex-override: decode failed for %s", path.c_str());
         return nullptr;
-    }
+        }
     *out_w = w;
     *out_h = h;
     return rgba;
 }
 
 } // namespace
+
 extern "C" {
 
 void MioPan_TexOverrideInit(void)
@@ -281,13 +283,14 @@ void MioPan_TexOverrideSetDumpSession(const char *session)
         std::snprintf(g_session_buf, sizeof(g_session_buf), "%s",
                       g_session_str.c_str());
         g_existing_dump_checked.clear();
-    }
+        }
 }
 
 const char *MioPan_TexOverrideGetDumpSession(void)
 {
     return g_session_buf;
 }
+
 uint64_t MioPan_TexOverrideGetDumpedCount(void)
 {
     return g_dumped_count.load(std::memory_order_acquire);
@@ -339,7 +342,7 @@ uint64_t MioPan_TexOverrideHashPixelClut(const unsigned char *pixels,
         hash = HashMix(hash, clut, clut_bytes);
     }
     return hash;
-}
+    }
 
 void MioPan_TexOverrideFreeBuffer(unsigned char *buffer)
 {
@@ -348,6 +351,7 @@ void MioPan_TexOverrideFreeBuffer(unsigned char *buffer)
         stbi_image_free(buffer);
     }
 }
+
 int MioPan_TexOverrideProcessRgba(uint64_t explicit_hash,
                                   const unsigned char *rgba,
                                   int width,
@@ -406,7 +410,8 @@ int MioPan_TexOverrideProcessRgba(uint64_t explicit_hash,
             session_copy = g_session_str;
         }
     }
-  if (!custom_path.empty() && out_override_rgba != nullptr)
+
+    if (!custom_path.empty() && out_override_rgba != nullptr)
     {
         int dec_w = 0;
         int dec_h = 0;
@@ -456,8 +461,8 @@ int MioPan_TexOverrideProcessRgba(uint64_t explicit_hash,
 
     return 0;
 }
-
 } // extern "C"
+
 namespace MioPanTexOverride
 {
 
