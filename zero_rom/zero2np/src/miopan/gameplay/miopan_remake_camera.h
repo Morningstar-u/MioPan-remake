@@ -29,6 +29,7 @@ typedef struct MioPan_RemakeCamConfig
     float sensitivity;           /* default 1.0f */
     float near_plane_m;          /* default 0.12f m */
     float far_plane_m;           /* default 500.0f m */
+    float aspect_ratio;          /* default 16.0f / 9.0f; live viewport W/H */
 } MioPan_RemakeCamConfig;
 
 typedef struct MioPan_RemakeCamInput
@@ -44,6 +45,9 @@ typedef struct MioPan_RemakeCamInput
     int   has_active_ghost;      /* 1 = spirit active in scene */
     float nearest_ghost_dist_m;  /* distance to nearest ghost in metres */
     int   use_scenery_cast;      /* 1 = collide via MioPan_SceneryCast */
+    float lateral_input;         /* -1..+1 camera-relative strafe for sway */
+    float aspect_ratio;          /* viewport W/H; <= 0 uses cfg.aspect_ratio */
+    float obscura_fov_scale;     /* Obscura zoom multiplier; <= 0 means 1.0 */
 } MioPan_RemakeCamInput;
 typedef struct MioPan_RemakeCamOutput
 {
@@ -70,6 +74,7 @@ void MioPan_RemakeCamInit(void);
 void MioPan_RemakeCamReset(float initial_yaw_rad);
 void MioPan_RemakeCamSetConfig(const MioPan_RemakeCamConfig *cfg);
 void MioPan_RemakeCamGetConfig(MioPan_RemakeCamConfig *out_cfg);
+void MioPan_RemakeCamSetAspect(float aspect);
 
 void MioPan_RemakeCamUpdate(const MioPan_RemakeCamInput *in,
                             MioPan_RemakeCamOutput *out);
