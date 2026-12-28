@@ -85,8 +85,7 @@ jobs:
         yes | sdkmanager --licenses > /dev/null || true
         sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
         sudo apt-get update && sudo apt-get install -y zip ninja-build cmake
-
-    - name: Patch AndroidManifest & miopan_paths.cpp for public storage
+        - name: Patch AndroidManifest & miopan_paths.cpp for Download/MioPan
       run: |
         python3 - <<'PY'
         from pathlib import Path
@@ -131,11 +130,14 @@ jobs:
             PUB_FN = '''#ifdef __ANDROID__
         std::string PublicAndroidRoot()
         {
-            const std::string pub = "/storage/emulated/0/MioPan";
+            const std::string pub = "/storage/emulated/0/Download/MioPan";
             std::error_code ec;
             std::filesystem::create_directories(std::filesystem::u8path(pub + "/iso"), ec);
             if (!ec)
             {
+                std::filesystem::create_directories(std::filesystem::u8path(pub + "/textures"), ec);
+                std::filesystem::create_directories(std::filesystem::u8path(pub + "/glb"), ec);
+                ec.clear();
                 const std::string probe = pub + "/.miopan_write_test";
                 SDL_IOStream *io = SDL_IOFromFile(probe.c_str(), "wb");
                 if (io != nullptr)
@@ -207,9 +209,10 @@ jobs:
             std::vector<std::string> iso_dirs;
             iso_dirs.push_back(WithTrailingSlash(MioPan_StorageIsoDir()));
         #ifdef __ANDROID__
+            iso_dirs.push_back("/storage/emulated/0/Download/MioPan/iso/");
+            iso_dirs.push_back("/storage/emulated/0/Download/MioPan/");
             iso_dirs.push_back("/storage/emulated/0/MioPan/iso/");
             iso_dirs.push_back("/storage/emulated/0/MioPan/");
-            iso_dirs.push_back("/storage/emulated/0/Download/MioPan/");
             iso_dirs.push_back("/storage/emulated/0/Download/");
         #endif
             for (const std::string &iso_dir : iso_dirs)
@@ -220,17 +223,28 @@ jobs:
                 {
                     continue;
                 }
-                for (const auto &entry : std::filesystem::directory_iterator(dir_path, ec))
+                std::filesystem::recursive_directory_iterator it(
+                    dir_path,
+                    std::filesystem::directory_options::skip_permission_denied,
+                    ec);
+                std::filesystem::recursive_directory_iterator end;
+                for (; it != end; it.increment(ec))
                 {
                     if (ec)
                     {
-                        break;
-                    }
-                    if (!entry.is_regular_file(ec))
-                    {
+                        ec.clear();
                         continue;
                     }
-                    const auto utf8 = entry.path().u8string();
+                    if (it.depth() >= 2)
+                    {
+                        it.disable_recursion_pending();
+                    }
+                    if (!it->is_regular_file(ec))
+                    {
+                        ec.clear();
+                        continue;
+                    }
+                    const auto utf8 = it->path().u8string();
                     const std::string full_path(reinterpret_cast<const char *>(utf8.data()), utf8.size());
                     if (!EndsWithIso(full_path))
                     {
@@ -263,15 +277,32 @@ jobs:
             }
         #ifdef __ANDROID__
             for (const char *pub_dir : {
+                     "/storage/emulated/0/Download/MioPan/iso/",
+                     "/storage/emulated/0/Download/MioPan/",
                      "/storage/emulated/0/MioPan/iso/",
                      "/storage/emulated/0/MioPan/",
-                     "/storage/emulated/0/Download/MioPan/",
                      "/storage/emulated/0/Download/",
                  })
             {
                 if (LooksLikeDataRoot(pub_dir))
                 {
                     return pub_dir;
+                }
+            }
+            {
+                std::error_code ec;
+                const std::filesystem::path dl = std::filesystem::u8path("/storage/emulated/0/Download");
+                for (const auto &entry : std::filesystem::directory_iterator(
+                         dl, std::filesystem::directory_options::skip_permission_denied, ec))
+                {
+                    if (ec) break;
+                    if (!entry.is_directory(ec)) continue;
+                    const auto utf8 = entry.path().u8string();
+                    const std::string sub(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+                    if (LooksLikeDataRoot(sub))
+                    {
+                        return WithTrailingSlash(sub);
+                    }
                 }
             }
         #endif'''
@@ -363,8 +394,7 @@ jobs:
             (r"\(int\)setLoadImageTags\(", "(int)(uintptr_t)setLoadImageTags("),
         ], add_stdint=True)
         PY
-
-    - name: Patch miopan_renderer.cpp (TexOverride, GLB Head, UE5 Pipeline)
+        - name: Patch miopan_renderer.cpp (TexOverride, GLB Head, UE5 Pipeline)
       run: |
         python3 - <<'PY'
         from pathlib import Path
