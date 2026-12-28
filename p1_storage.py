@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 def pick(name):
@@ -37,11 +36,10 @@ mp = pick("miopan_paths.cpp")
 if "PublicAndroidRoot" not in mp.read_text(encoding="utf-8"):
     PUB_FN = (
         "#ifdef __ANDROID__\nstd::string PublicAndroidRoot()\n{\n"
-        '    const std::string pub = "/storage/emulated/0/Download/MioPan";\n'
-        "    std::error_code ec;\n"
+        '    const std::string pub = "/storage/emulated/0/Download/MioPan";\n    std::error_code ec;\n'
         '    std::filesystem::create_directories(std::filesystem::u8path(pub + "/iso"), ec);\n'
-        "    if (!ec)\n    {\n"
-        '        std::filesystem::create_directories(std::filesystem::u8path(pub + "/textures"), ec);\n'
+        '    if (!ec)\n    {\n'
+        '        std::filesystem::create_directories(std::filesystem::u8path(pub + "/textures/custom"), ec);\n'
         '        std::filesystem::create_directories(std::filesystem::u8path(pub + "/glb"), ec);\n'
         '        ec.clear();\n        const std::string probe = pub + "/.miopan_write_test";\n'
         '        SDL_IOStream *io = SDL_IOFromFile(probe.c_str(), "wb");\n'
@@ -107,12 +105,42 @@ if "PublicAndroidRoot" not in mp.read_text(encoding="utf-8"):
     )
     patch_one(mp, [("pub_fn", "std::string ComputeUserDir()", PUB_FN), ("user_dir", USER_OLD, USER_NEW), ("iso_dir", ISO_OLD, ISO_NEW), ("disc_dir", DISC_OLD, DISC_NEW)])
 
-mp_h = pick("miopan_paths.h")
-for target in ("miopan_texture_override.cpp", "miopan_glb_head_inject.cpp"):
-    for f in Path(".").rglob(target):
-        s = f.read_text(encoding="utf-8")
-        if "MioPan_StorageRootDir" in s:
-            if "miopan_paths.h" not in s:
-                s = f'#include "{os.path.relpath(mp_h, f.parent).replace(chr(92), "/")}"\n' + s
-            f.write_text(s.replace("MioPan_StorageRootDir()", "MioPan_PathUserDir()"), encoding="utf-8")
-            print(f"OK {f}: redirected to PathUserDir")
+tx = pick("miopan_texture_override.cpp")
+if "EffectiveCustomDir" not in tx.read_text(encoding="utf-8"):
+    EFF_FN = (
+        "std::string EffectiveCustomDir()\n{\n"
+        '    std::string dir = std::string(MioPan_PathUserDir()) + "textures/custom/";\n'
+        "    std::error_code ec;\n"
+        "    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);\n"
+        "    return dir;\n}\n\n"
+        "std::string EffectiveDumpDir(const std::string &session)\n{\n"
+        '    std::string dir = std::string(MioPan_PathUserDir()) + "textures/dump/";\n'
+        '    if (!session.empty()) dir += session + "/";\n'
+        "    std::error_code ec;\n"
+        "    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);\n"
+        "    return dir;\n}\n\nvoid RebuildCustomIndexLocked()"
+    )
+    DUMP_OLD = (
+        "        char session_dir[1024];\n"
+        "        if (MioPan_StoragePrepareDumpSessionDir(\n"
+        "                session_copy.c_str(), session_dir, sizeof(session_dir)) != 0)\n"
+        "        {\n            const std::string filename = FormatHashHex(hash) + \".png\";\n"
+        "            char dump_path[1024];\n"
+        "            if (MioPan_StorageJoin(session_dir, filename.c_str(),\n"
+        "                                   dump_path, sizeof(dump_path)) != 0)\n"
+        "            {\n                const std::string dump_str(dump_path);\n"
+        "                const std::string direct_custom =\n"
+        "                    std::string(MioPan_StorageTexturesCustomDir()) + filename;"
+    )
+    DUMP_NEW = (
+        "        {\n            const std::string filename = FormatHashHex(hash) + \".png\";\n"
+        "            {\n                const std::string dump_str = EffectiveDumpDir(session_copy) + filename;\n"
+        "                const std::string direct_custom = EffectiveCustomDir() + filename;"
+    )
+    patch_one(tx, [
+        ("inc", '#include "../io/miopan_android_paths.h"\n', '#include "../io/miopan_android_paths.h"\n#include "../io/miopan_paths.h"\n'),
+        ("eff", "void RebuildCustomIndexLocked()", EFF_FN),
+        ("root", "    const std::string root = MioPan_StorageTexturesCustomDir();", "    const std::string root = EffectiveCustomDir();"),
+        ("dump", DUMP_OLD, DUMP_NEW),
+        ("ui", "MioPan_StorageTexturesCustomDir()", "EffectiveCustomDir().c_str()"),
+    ])
