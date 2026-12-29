@@ -3,7 +3,7 @@ cbuffer PuddleSsrUniforms : register(b0, space3)
     column_major float4x4 uViewProj;
     column_major float4x4 uInvViewProj;
     float4 uCameraPos;    // xyz: world camera pos, w: u_time (sec)
-    float4 uWaterParams;  // x: Y_water height, y: wetness strength, z: ssr steps, w: planar weight
+    float4 uWaterParams;  // x: Y_water height, y: wetness strength, z: ssr steps (0 = Planar only), w: planar weight
     float4 uMoonDir;      // xyz: toward moon, w: specular intensity
     float4 uMoonColor;    // rgb: moonlight color, w: F0 (default 0.02)
     float4 uRenderSize;   // xy: target px, zw: 1 / target px
@@ -41,7 +41,8 @@ float ValueNoise2D(float2 p)
     float d = Hash21(i + float2(1.0, 1.0));
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
-/* 3-octave world-space wetness noise masking puddles vs dry wood/soil. */
+
+/* 3-octave world-space wetness noise masking damp stone/wood vs puddles. */
 float WetnessNoise3(float2 worldXZ)
 {
     float n = 0.0;
@@ -51,11 +52,11 @@ float WetnessNoise3(float2 worldXZ)
     return n;
 }
 
-/* Dual-layer animated capillary ripple normals driven by u_time. */
+/* Subtle damp surface ripple (low amplitude like wet stone/wood, not wavy pool). */
 float3 WaveNormal(float2 worldXZ, float t, float upSign)
 {
-    float2 p1 = worldXZ * 0.032 + float2(t * 0.28, t * 0.19);
-    float2 p2 = worldXZ * 0.067 + float2(-t * 0.21, t * 0.34);
+    float2 p1 = worldXZ * 0.028 + float2(t * 0.18, t * 0.12);
+    float2 p2 = worldXZ * 0.065 + float2(-t * 0.14, t * 0.21);
     float eps = 0.09;
 
     float h0 = ValueNoise2D(p1) * 0.60 + ValueNoise2D(p2) * 0.40;
@@ -64,8 +65,8 @@ float3 WaveNormal(float2 worldXZ, float t, float upSign)
     float hz = ValueNoise2D(p1 + float2(0.0, eps)) * 0.60 +
                ValueNoise2D(p2 + float2(0.0, eps)) * 0.40;
 
-    float dx = (h0 - hx) * 0.85;
-    float dz = (h0 - hz) * 0.85;
+    float dx = (h0 - hx) * 0.22;
+    float dz = (h0 - hz) * 0.22;
     return normalize(float3(dx, upSign, dz));
 }
 
@@ -75,6 +76,15 @@ float3 ReconstructWorldPos(float2 uv, float rawDepth)
     float4 clip = float4(ndc, rawDepth, 1.0);
     float4 world = mul(uInvViewProj, clip);
     return world.xyz / max(abs(world.w), 1e-6);
+}
+
+/* Soft vertical 3-tap blur mimics damp wood/stone elongated lantern reflections. */
+float3 SamplePlanarSoft(float2 uv, float blurY)
+{
+    float3 c0 = uPlanarReflect.SampleLevel(uPlanarSampler, clamp(uv, 0.002.xx, 0.998.xx), 0).rgb;
+    float3 c1 = uPlanarReflect.SampleLevel(uPlanarSampler, clamp(uv + float2(0.0,  blurY), 0.002.xx, 0.998.xx), 0).rgb;
+    float3 c2 = uPlanarReflect.SampleLevel(uPlanarSampler, clamp(uv + float2(0.0, -blurY), 0.002.xx, 0.998.xx), 0).rgb;
+    return c0 * 0.50 + (c1 + c2) * 0.25;
 }
 
 bool TraceSSR(float3 worldPos, float3 reflDir, out float2 hitUV, out float fade)
@@ -90,7 +100,7 @@ bool TraceSSR(float3 worldPos, float3 reflDir, out float2 hitUV, out float fade)
     for (int i = 0; i < maxSteps; ++i)
     {
         rayPos += reflDir * stepSize;
-        stepSize *= 1.18;
+        stepSize *= 1.20;
         float4 clip = mul(uViewProj, float4(rayPos, 1.0));
         if (clip.w <= 1e-4)
         {
@@ -98,22 +108,24 @@ bool TraceSSR(float3 worldPos, float3 reflDir, out float2 hitUV, out float fade)
         }
         float3 ndc = clip.xyz / clip.w;
         float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        if (uv.x < 0.01 || uv.x > 0.99 || uv.y < 0.01 || uv.y > 0.99)
+        if (uv.x < 0.02 || uv.x > 0.98 || uv.y < 0.02 || uv.y > 0.98)
         {
             break;
         }
         float sceneDepth = uSceneDepth.SampleLevel(uDepthSampler, uv, 0).r;
         float delta = revZ ? (ndc.z - sceneDepth) : (sceneDepth - ndc.z);
-        if (delta > 0.0 && delta < 0.018)
+        float thick = revZ ? max(0.0025, sceneDepth * 0.18) : 0.014;
+        if (delta > 0.0 && delta < thick)
         {
             hitUV = uv;
             float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-            fade = saturate(edge * 8.0) * (1.0 - (float)i / (float)maxSteps);
+            fade = smoothstep(0.02, 0.16, edge) * (1.0 - (float)i / (float)maxSteps);
             return true;
         }
     }
     return false;
 }
+
 float4 main(PSInput input) : SV_Target0
 {
     float4 sceneCol = uSceneColor.Sample(uSceneSampler, input.vUV);
@@ -133,17 +145,18 @@ float4 main(PSInput input) : SV_Target0
     float3 worldPos = ReconstructWorldPos(input.vUV, rawDepth);
     float upSign = uFlags.x > 0.5 ? -1.0 : 1.0;
 
-    // Mask pixels near dynamic ground/water height Y_water
+    // Mask pixels near dynamic ground/water plane Y_water (follows Mio's feet)
     float heightDelta = abs(worldPos.y - uWaterParams.x);
-    float planeMask = 1.0 - smoothstep(18.0, 95.0, heightDelta);
+    float planeMask = 1.0 - smoothstep(24.0, 140.0, heightDelta);
     if (planeMask <= 0.001)
     {
         return sceneCol;
     }
 
     float puddleNoise = WetnessNoise3(worldPos.xz);
-    float puddleMask = smoothstep(0.42, 0.72, puddleNoise) * planeMask * wetnessStrength;
-    if (puddleMask <= 0.001)
+    float puddleMask = smoothstep(0.32, 0.70, puddleNoise);
+    float dampSheen = lerp(0.18, 1.0, puddleMask) * planeMask * wetnessStrength;
+    if (dampSheen <= 0.001)
     {
         return sceneCol;
     }
@@ -152,30 +165,38 @@ float4 main(PSInput input) : SV_Target0
     float3 V = normalize(uCameraPos.xyz - worldPos);
     float3 R = reflect(-V, N);
 
-    // Schlick Fresnel with dielectric water F0 = 0.02
-    float f0 = max(uMoonColor.w, 0.02);
+    // Schlick Fresnel
+    float f0 = max(uMoonColor.w, 0.05);
     float ndv = saturate(dot(N, V));
-    float fresnel = f0 + (1.0 - f0) * pow(1.0 - ndv, 5.0);
+    float fresnel = f0 + (1.0 - f0) * pow(1.0 - ndv, 3.4);
 
-    // Dual-pass half-res planar reflection (distorted by ripple normal)
-    float2 planarUV = saturate(input.vUV + N.xz * 0.038);
-    float3 planarCol = uPlanarReflect.SampleLevel(uPlanarSampler, planarUV, 0).rgb;
+    // Real 0.25x planar reflection with soft vertical anisotropy blur (matches damp corridors & lanterns)
+    float2 planarUV = input.vUV + N.xz * lerp(0.006, 0.016, puddleMask);
+    float blurY = lerp(0.016, 0.006, puddleMask);
+    float3 planarCol = SamplePlanarSoft(planarUV, blurY);
 
-    // Blend fast depth-buffer SSR on top of planar reflection when hit is valid
-    float2 ssrUV;
-    float ssrFade;
     float3 reflCol = planarCol;
-    if (TraceSSR(worldPos, R, ssrUV, ssrFade))
+    if (uWaterParams.z >= 1.0)
     {
-        float3 ssrCol = uSceneColor.SampleLevel(uSceneSampler, ssrUV, 0).rgb;
-        reflCol = lerp(planarCol, ssrCol, ssrFade * (1.0 - saturate(uWaterParams.w)));
+        float2 ssrUV;
+        float ssrFade;
+        if (TraceSSR(worldPos, R, ssrUV, ssrFade))
+        {
+            float3 ssrCol = uSceneColor.SampleLevel(uSceneSampler, ssrUV, 0).rgb;
+            float ssrMix = saturate(ssrFade * (1.0 - saturate(uWaterParams.w)) * 0.72);
+            reflCol = lerp(planarCol, ssrCol, ssrMix);
+        }
     }
 
-    // Wet darkening + crisp moonlight specular glint
-    float3 wetBase = sceneCol.rgb * lerp(1.0, 0.62, puddleMask);
+    // Damp darkening + pinpoint wet moonlight sparkle glints (like wet mud/stone in forest)
+    float3 wetBase = sceneCol.rgb * lerp(1.0, 0.72, puddleMask * planeMask * wetnessStrength);
+    float sparkleMask = smoothstep(0.76, 0.96, ValueNoise2D(worldPos.xz * 0.14)) * dampSheen;
     float3 H = normalize(normalize(uMoonDir.xyz) + V);
-    float spec = pow(saturate(dot(N, H)), 160.0) * uMoonDir.w;
-    float3 outCol = lerp(wetBase, reflCol, saturate(fresnel * puddleMask)) +
-                    uMoonColor.rgb * (spec * puddleMask);
+    float spec = pow(saturate(dot(N, H)), 140.0) * uMoonDir.w;
+    float glint = pow(saturate(dot(N, H)), 38.0) * sparkleMask * uMoonDir.w * 0.35;
+
+    float reflectBlend = saturate(fresnel * dampSheen * 0.80);
+    float3 outCol = lerp(wetBase, reflCol, reflectBlend) +
+                    uMoonColor.rgb * (spec * dampSheen * 0.50 + glint);
     return float4(outCol, sceneCol.a);
 }
