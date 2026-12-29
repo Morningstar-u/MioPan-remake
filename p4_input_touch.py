@@ -103,8 +103,10 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
         "    case MIOPAN_SRC_PAD_BUTTON:\n"
         "        if (s_gamepad != 0)\n"
         "            return SDL_GetGamepadButton(s_gamepad, (SDL_GamepadButton)src->code) ? MIOPAN_SRC_FULL : 0;\n"
-        "        if (s_joystick != 0)\n        {\n"
-        "            if (SDL_GetNumJoystickHats(s_joystick) > 0)\n            {\n"
+        "        if (s_joystick != 0)\n"
+        "        {\n"
+        "            if (SDL_GetNumJoystickHats(s_joystick) > 0)\n"
+        "            {\n"
         "                const Uint8 h = SDL_GetJoystickHat(s_joystick, 0);\n"
         "                if ((src->code == SDL_GAMEPAD_BUTTON_DPAD_UP && (h & SDL_HAT_UP) != 0) ||\n"
         "                    (src->code == SDL_GAMEPAD_BUTTON_DPAD_DOWN && (h & SDL_HAT_DOWN) != 0) ||\n"
@@ -159,6 +161,7 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
         "        return (s_gamepad != 0 || s_joystick != 0) ? 1 : 0;\n    }"
     )
     FINGER_CASES = (
+        "        ClearGyroMotion();\n        break;\n\n"
         "#ifdef __ANDROID__\n"
         "    case SDL_EVENT_FINGER_DOWN:\n"
         "    {\n"
@@ -188,7 +191,9 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
         "#endif\n    default:"
     )
     EXT_FNS = (
-        "void MioPan_InputSetTouchEnabled(int enabled) { s_touch_enabled = enabled != 0 ? 1 : 0; }\n"
+        "void MioPan_InputSetTouchEnabled(int enabled)\n"
+        "{\n    s_touch_enabled = enabled != 0 ? 1 : 0;\n"
+        "    if (!s_touch_enabled) { s_touch_buttons = 0; memset(s_touch_sticks, 0, sizeof(s_touch_sticks)); }\n}\n"
         "int MioPan_InputGetTouchEnabled(void) { return s_touch_enabled; }\n"
         "void MioPan_InputGetTouchVisual(unsigned int *out_buttons, float out_sticks[4])\n"
         "{\n    if (out_buttons != 0) *out_buttons = s_touch_buttons;\n"
@@ -199,7 +204,8 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
         ("inc", "#include <SDL3/SDL_touch.h>\n", "#include <SDL3/SDL_touch.h>\n#include <SDL3/SDL_joystick.h>\n#include <SDL3/SDL_keycode.h>\n"),
         ("var", "static SDL_Gamepad *s_gamepad;\n", "static SDL_Gamepad *s_gamepad;\n" + TOUCH_CORE),
         ("src", SRC_OLD, SRC_NEW),
-        ("close", "    SyncGyroSensor();\n}", "    if (s_joystick != 0) { SDL_CloseJoystick(s_joystick); s_joystick = 0; }\n    SyncGyroSensor();\n}"),
+        ("close", "        s_gamepad = 0;\n    }\n    SyncGyroSensor();\n}",
+         "        s_gamepad = 0;\n    }\n    if (s_joystick != 0) { SDL_CloseJoystick(s_joystick); s_joystick = 0; }\n    SyncGyroSensor();\n}"),
         ("sel", SEL_OLD, SEL_NEW),
         ("init", "SDL_INIT_EVENTS | SDL_INIT_GAMEPAD", "SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK"),
         ("held", "    held = ButtonHeldRaw(index, SDL_GetKeyboardState(0));",
@@ -216,7 +222,7 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
          "        analog_value = AxisToPs2(s_sticks[index].analog.dir < 0 ? -raw : raw);\n    }\n"
          "    const int touch_val = AxisToPs2((int)(s_touch_sticks[index] * 32767.0f));\n"
          "    if (AbsInt(touch_val - 127) > AbsInt(analog_value - 127)) analog_value = touch_val;"),
-        ("ev", "    default:", FINGER_CASES),
+        ("ev", "        ClearGyroMotion();\n        break;\n\n    default:", FINGER_CASES),
         ("ext", "int MioPan_InputMoveSettingsAreDefault(void)", EXT_FNS),
     ])
 
@@ -272,16 +278,16 @@ if "DrawAndroidTouchOverlay" not in ui.read_text(encoding="utf-8"):
         "        dl->AddCircleFilled(ImVec2(c.x + sx * R * 0.7f, c.y + sy * R * 0.7f), R * 0.36f, IM_COL32(212, 42, 61, 175), 24);\n"
         "    };\n"
         "    stick(0.13f, 0.77f, st[0], st[1]); stick(0.87f, 0.77f, st[2], st[3]);\n"
-        "}\n#endif\n\nnamespace MioPanUi"
+        "}\n#endif\n\nnamespace MioPanUi\n{"
     )
     patch_one(ui, [
-        ("draw_fn", "namespace MioPanUi", UI_DRAW),
+        ("draw_fn", "namespace MioPanUi\n{", UI_DRAW),
         ("ev", "        ImGui::SetCurrentContext(g_context);\n",
          "        ImGui::SetCurrentContext(g_context);\n#ifdef __ANDROID__\n"
          "        if (event->type == SDL_EVENT_FINGER_DOWN)\n        {\n"
          "            const float tx = event->tfinger.x, ty = event->tfinger.y;\n"
-         "            if (ty <= 0.085f && tx >= 0.37f && tx <= 0.47f) { g_show_touch_pad = !g_show_touch_pad; MioPan_InputSetTouchEnabled(g_show_touch_pad ? 1 : 0); return; }\n"
-         "            if (ty <= 0.085f && tx >= 0.53f && tx <= 0.63f) { ToggleMainMenuBar(); return; }\n"
+         "            if (ty <= 0.085f && tx >= 0.37f && tx <= 0.47f) { g_show_touch_pad = !g_show_touch_pad; MioPan_InputSetTouchEnabled(g_show_touch_pad && !g_show_main_menu_bar ? 1 : 0); return; }\n"
+         "            if (ty <= 0.085f && tx >= 0.53f && tx <= 0.63f) { ToggleMainMenuBar(); MioPan_InputSetTouchEnabled(g_show_touch_pad && !g_show_main_menu_bar ? 1 : 0); return; }\n"
          "        }\n#endif\n"),
         ("call", "    DrawMainMenuBar();\n", "    DrawMainMenuBar();\n#ifdef __ANDROID__\n    DrawAndroidTouchOverlay();\n#endif\n"),
     ])
