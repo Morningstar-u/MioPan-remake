@@ -87,7 +87,7 @@ jobs:
         sudo apt-get update && sudo apt-get install -y zip ninja-build cmake
 
     - name: Apply Android & enhancement patches
-      run: python3 p1_storage.py && python3 p2_clang.py && python3 p3_render.py && python3 p4_input_touch.py && python3 p5_remake_visuals.py
+      run: python3 p1_storage.py && python3 p2_clang.py && python3 p3_render.py && python3 p4_input_touch.py && python3 p5_remake_visuals.py && python3 p6_fixes.py
 
     - name: Configure & Build MioPan Android ARM64 APK
       env:
