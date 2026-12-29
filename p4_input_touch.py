@@ -193,7 +193,7 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
     EXT_FNS = (
         "void MioPan_InputSetTouchEnabled(int enabled)\n"
         "{\n    s_touch_enabled = enabled != 0 ? 1 : 0;\n"
-        "    if (!s_touch_enabled) { s_touch_buttons = 0; memset(s_touch_sticks, 0, sizeof(s_touch_sticks)); }\n}\n"
+        "    if (!s_touch_enabled) { s_touch_buttons = 0; memset(s_touch_sticks, 0, sizeof(s_touch_sticks)); memset(s_fingers, 0, sizeof(s_fingers)); }\n}\n"
         "int MioPan_InputGetTouchEnabled(void) { return s_touch_enabled; }\n"
         "void MioPan_InputGetTouchVisual(unsigned int *out_buttons, float out_sticks[4])\n"
         "{\n    if (out_buttons != 0) *out_buttons = s_touch_buttons;\n"
@@ -202,7 +202,7 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
     )
     patch_one(inp, [
         ("inc", "#include <SDL3/SDL_touch.h>\n", "#include <SDL3/SDL_touch.h>\n#include <SDL3/SDL_joystick.h>\n#include <SDL3/SDL_keycode.h>\n"),
-        ("var", "static SDL_Gamepad *s_gamepad;\n", "static SDL_Gamepad *s_gamepad;\n" + TOUCH_CORE),
+        ("var", "static int s_pointer_over_ui;\n", "static int s_pointer_over_ui;\n" + TOUCH_CORE),
         ("src", SRC_OLD, SRC_NEW),
         ("close", "        s_gamepad = 0;\n    }\n    SyncGyroSensor();\n}",
          "        s_gamepad = 0;\n    }\n    if (s_joystick != 0) { SDL_CloseJoystick(s_joystick); s_joystick = 0; }\n    SyncGyroSensor();\n}"),
@@ -210,6 +210,8 @@ if "s_joystick" not in inp.read_text(encoding="utf-8"):
         ("init", "SDL_INIT_EVENTS | SDL_INIT_GAMEPAD", "SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK"),
         ("held", "    held = ButtonHeldRaw(index, SDL_GetKeyboardState(0));",
          "    held = ButtonHeldRaw(index, SDL_GetKeyboardState(0)) || ((s_touch_buttons & (1u << index)) != 0 ? 1 : 0);"),
+        ("press", "    if (MioPan_MenuMouseHeld(index) || FinderMouseHeld(index))\n        return 255;",
+         "    if (MioPan_MenuMouseHeld(index) || FinderMouseHeld(index) || (s_touch_buttons & (1u << index)) != 0)\n        return 255;"),
         ("stk",
          "    if (s_sticks[index].analog.kind == MIOPAN_SRC_PAD_AXIS && s_gamepad != 0)\n    {\n"
          "        int raw = SDL_GetGamepadAxis(\n            s_gamepad, (SDL_GamepadAxis)s_sticks[index].analog.code);\n"
@@ -230,9 +232,9 @@ ui = pick("miopan_ui.cpp")
 if "DrawAndroidTouchOverlay" not in ui.read_text(encoding="utf-8"):
     UI_DRAW = (
         "#ifdef __ANDROID__\n"
-        "bool g_show_touch_pad = true;\n"
+        "static bool g_show_touch_pad = true;\n"
         'extern "C" { void MioPan_InputSetTouchEnabled(int); void MioPan_InputGetTouchVisual(unsigned int *, float[4]); }\n'
-        "void DrawAndroidTouchOverlay()\n{\n"
+        "static void DrawAndroidTouchOverlay()\n{\n"
         "    const ImGuiViewport *vp = ImGui::GetMainViewport();\n"
         "    const float w = vp->Size.x, h = vp->Size.y;\n"
         "    if (w <= 1.0f || h <= 1.0f) return;\n"
