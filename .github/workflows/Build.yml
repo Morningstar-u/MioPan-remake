@@ -120,9 +120,6 @@ jobs:
             for h in hits:
                 has = needle in h.read_text(encoding="utf-8", errors="ignore")
                 print(f"[{'OK' if has else 'MISSING'}] {h} -> {needle}")
-        for opt in ["miopan_touch_controls.h", "mc_set_data.h"]:
-            hits = list(Path(".").rglob(opt))
-            print(f"[INFO] {opt}: {[str(x) for x in hits]}")
         PY
 
     - name: Configure & Build MioPan Android ARM64 APK
@@ -269,10 +266,12 @@ jobs:
           --v3-signing-enabled true \
           build-android/MioPan.apk
         "$APKSIGNER" verify --verbose build-android/MioPan.apk
+        cp build-android/MioPan.apk "build-android/fatal frame 2.apk"
 
     - name: Upload Android ARM64 APK
       uses: actions/upload-artifact@v4
       with:
-        name: MioPan-android-arm64-v8a-apk
+        name: fatal-frame-2-android-arm64
         if-no-files-found: error
-        path: build-android/MioPan.apk
+        path: |
+          build-android/fatal frame 2.apk
