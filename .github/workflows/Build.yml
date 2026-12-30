@@ -42,7 +42,11 @@ jobs:
         cmake -E remove_directory resources/shaders/msl
         cmake -E remove_directory resources/shaders/spirv
         cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=ON
-        cmake --build build --target compile_shaders
+        if ! cmake --build build --target compile_shaders > shader-build.log 2>&1; then
+          echo "=== SHADER COMPILE ERRORS ==="
+          grep -nE -C 2 "error|Error|FAILED|fatal" shader-build.log || tail -n 80 shader-build.log
+          exit 1
+        fi
 
     - name: Upload compiled shaders
       uses: actions/upload-artifact@v4
@@ -87,14 +91,46 @@ jobs:
         sudo apt-get update && sudo apt-get install -y zip ninja-build cmake
 
     - name: Apply Android & enhancement patches
-      run: python3 p1_storage.py && python3 p2_clang.py && python3 p3_render.py && python3 p4_input_touch.py && python3 p5_remake_visuals.py && python3 p6_fixes.py && python3 patch_cmake.py && python p7_remake_gameplay_autosave.py
+      run: |
+        for s in p1_storage.py p2_clang.py p3_render.py p4_input_touch.py p5_remake_visuals.py p6_fixes.py patch_cmake.py p7_remake_gameplay_autosave.py; do
+          echo "=== Running $s ==="
+          if [ ! -f "$s" ]; then
+            echo "::error::Missing patch script: $s"
+            exit 1
+          fi
+          python3 "$s"
+        done
+        echo "=== Patch Sanity Check ==="
+        git status -s || true
+        python3 - <<'PY'
+        from pathlib import Path
+        for fname, needle in [
+            ("miopan_remake_camera.h", "MioPan_RemakeCamFatalTimeEnabled"),
+            ("miopan_remake_camera.h", "MioPan_RemakeCamDrawHudOverlay"),
+            ("miopan_remake_camera.cpp", "MioPan_RemakeCamFatalTimeEnabled"),
+            ("miopan_ue5_pipeline.h", "rcas_sharpen"),
+            ("miopan_renderer.cpp", "RecordPlanarReflectionPass"),
+            ("player.c", "s_fatal_time_sec"),
+            ("ingame.c", "MioPan_SilentAutoSaveTick"),
+        ]:
+            hits = list(Path(".").rglob(fname))
+            if not hits:
+                print(f"[WARN] File not found: {fname}")
+                continue
+            for h in hits:
+                has = needle in h.read_text(encoding="utf-8", errors="ignore")
+                print(f"[{'OK' if has else 'MISSING'}] {h} -> {needle}")
+        for opt in ["miopan_touch_controls.h", "mc_set_data.h"]:
+            hits = list(Path(".").rglob(opt))
+            print(f"[INFO] {opt}: {[str(x) for x in hits]}")
+        PY
 
     - name: Configure & Build MioPan Android ARM64 APK
       env:
         ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
       run: |
         printf 'add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsigned-char> $<$<COMPILE_LANGUAGE:CXX>:-Wno-c++11-narrowing>)\n' > "$RUNNER_TEMP/android_flags.cmake"
-        cmake -S . -B build-android -G Ninja \
+        if ! cmake -S . -B build-android -G Ninja \
           -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
           -DCMAKE_PROJECT_INCLUDE="$RUNNER_TEMP/android_flags.cmake" \
           -DANDROID_ABI=arm64-v8a \
@@ -104,10 +140,109 @@ jobs:
           -DMIKUPAN_COMPILE_SHADERS=OFF \
           -DMIOPAN_ANDROID_APK=ON \
           -DMIOPAN_ANDROID_MIN_SDK=24 \
-          -DMIOPAN_ANDROID_TARGET_SDK=35
+          -DMIOPAN_ANDROID_TARGET_SDK=35 > "$RUNNER_TEMP/configure.log" 2>&1; then
+          echo "=== CMAKE CONFIGURE FAILED ==="
+          cat "$RUNNER_TEMP/configure.log" > android-errors.txt
+          grep -nE -C 4 "CMake Error|ERROR|Missing|No such" "$RUNNER_TEMP/configure.log" || tail -n 80 "$RUNNER_TEMP/configure.log"
+          exit 1
+        fi
+
         if ! cmake --build build-android --target MioPan-apk -- -k 0 > "$RUNNER_TEMP/build.log" 2>&1; then
-          grep -nE -A 3 "error:|FAILED:|undefined reference" "$RUNNER_TEMP/build.log" > android-errors.txt || true
-          tail -n 30 android-errors.txt || true
+          cp "$RUNNER_TEMP/build.log" android-build.log || true
+          python3 - <<'PY'
+        import os, re
+        from collections import Counter, OrderedDict
+        from pathlib import Path
+
+        log_path = Path(os.environ["RUNNER_TEMP"]) / "build.log"
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+
+        err_re = re.compile(r"^(.+?):(\d+):(?:\d+:)?\s*(fatal error|error):\s*(.+)$")
+        ld_re = re.compile(r"(ld\.lld:\s*error:.*|undefined symbol:.*|undefined reference to .*|duplicate symbol:.*)")
+        cmake_re = re.compile(r"^(CMake Error.*|FAILED:.*)$")
+
+        file_counts = Counter()
+        unique_errors = OrderedDict()
+        linker_errors = OrderedDict()
+        other_errors = OrderedDict()
+
+        for i, line in enumerate(lines):
+            m = err_re.match(line)
+            if m:
+                fpath, lno, kind, msg = m.group(1), int(m.group(2)), m.group(3), m.group(4).strip()
+                rel = fpath
+                marker = "MioPan-remake/"
+                if marker in rel:
+                    rel = rel.split(marker, 1)[1]
+                file_counts[rel] += 1
+                key = (rel, lno, msg)
+                if key not in unique_errors:
+                    unique_errors[key] = (fpath, lno, kind, msg)
+                continue
+            lm = ld_re.search(line)
+            if lm:
+                txt = line.strip()
+                if txt not in linker_errors:
+                    ctx = [lines[j].strip() for j in range(i + 1, min(len(lines), i + 4)) if lines[j].strip()]
+                    linker_errors[txt] = ctx
+                continue
+            cm = cmake_re.match(line.strip())
+            if cm and not line.strip().startswith("FAILED:"):
+                other_errors[line.strip()] = True
+
+        out = []
+        out.append("========================================================")
+        out.append("1. RINGKASAN FILE YANG ERROR (TOTAL ERROR PER FILE)")
+        out.append("========================================================")
+        if file_counts:
+            for f, cnt in file_counts.most_common():
+                out.append(f"  [{cnt:3d}x] {f}")
+        else:
+            out.append("  (Tidak ada compile error file:line; cek linker/CMake di bawah)")
+
+        out.append("")
+        out.append("========================================================")
+        out.append(f"2. DETAIL SEMUA COMPILE ERROR UNIK ({len(unique_errors)} unik)")
+        out.append("========================================================")
+        for idx, ((rel, lno, msg), (fpath, _, kind, _)) in enumerate(unique_errors.items(), 1):
+            out.append(f"\n[{idx}] {rel}:{lno}: {kind}: {msg}")
+            p = Path(fpath)
+            if not p.exists():
+                p = Path(rel)
+            if p.exists():
+                src = p.read_text(encoding="utf-8", errors="replace").splitlines()
+                s0 = max(1, lno - 2)
+                s1 = min(len(src), lno + 2)
+                for n in range(s0, s1 + 1):
+                    mark = ">>" if n == lno else "  "
+                    out.append(f"    {mark} {n:5d} | {src[n - 1]}")
+
+        if linker_errors:
+            out.append("")
+            out.append("========================================================")
+            out.append(f"3. LINKER ERRORS ({len(linker_errors)} unik)")
+            out.append("========================================================")
+            for k, ctx in linker_errors.items():
+                out.append(f"  - {k}")
+                for c in ctx:
+                    out.append(f"      {c}")
+
+        if other_errors:
+            out.append("")
+            out.append("========================================================")
+            out.append("4. ERROR LAINNYA")
+            out.append("========================================================")
+            for k in other_errors:
+                out.append(f"  - {k}")
+
+        if not unique_errors and not linker_errors and not other_errors:
+            out.append("\n=== TAIL 120 BARIS BUILD.LOG ===")
+            out.extend(lines[-120:])
+
+        report = "\n".join(out)
+        Path("android-errors.txt").write_text(report, encoding="utf-8")
+        print(report)
+        PY
           exit 1
         fi
 
@@ -117,7 +252,9 @@ jobs:
       with:
         name: android-errors
         if-no-files-found: ignore
-        path: android-errors.txt
+        path: |
+          android-errors.txt
+          android-build.log
 
     - name: Ensure & verify APK v1/v2/v3 signature
       run: |
