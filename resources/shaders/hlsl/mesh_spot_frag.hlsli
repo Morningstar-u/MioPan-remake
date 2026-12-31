@@ -42,14 +42,14 @@ float3 MioPanBounceLight(float3 P, float3 N)
 float3 MioPanFlashRoll(float3 x)
 {
     const float knee = 1.0;
-    const float room = 4.55 - knee;
+    const float room = 14.0 - knee;
     float3 over = max(x - knee.xxx, 0.0.xxx);
     return min(x, knee.xxx) + room * (1.0.xxx - exp(-over / room));
 }
 
 float3 MioPanFlashAdd(float3 base, float3 flash)
 {
-    return base + MioPanFlashRoll(base + flash) - MioPanFlashRoll(base);
+    return base + MioPanFlashRoll(base + flash) - MioPanFlashRoll(base) + flash * 0.45;
 }
 
 float MioPanSectorWeight(float h6, float center6, float width6)
@@ -176,8 +176,10 @@ float4 main(PSInput input) : SV_Target0
     {
         float3 linearLit = MioPanFlashAdd(pow(max(lit, 1e-5.xxx), 2.2) + bounce,
                                           flash);
-        lit = min(pow(max(linearLit, 1e-5.xxx), 1.0 / 2.2),
-                  max(uVu1.ambient.www * kMioPanGsModulateUnity, 3.0.xxx));
+        float3 flashCeil = any(flash > 0.001)
+            ? 4.2.xxx
+            : max(uVu1.ambient.www * kMioPanGsModulateUnity, 3.0.xxx);
+        lit = min(pow(max(linearLit, 1e-5.xxx), 1.0 / 2.2), flashCeil);
     }
 
 #ifdef MIOPAN_VU1_SHADOW_RAYS
