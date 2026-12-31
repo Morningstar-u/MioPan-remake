@@ -28,14 +28,14 @@ float3 MioPanBounceLight(float3 P, float3 N)
         float d2 = max(dot(L, L), 1.0);
         float3 Ln = L * rsqrt(d2);
         float cosE = saturate(-dot(uBounceNormal[i].xyz, Ln));
-        float cosR = saturate(dot(N, Ln));
+        float cosR = MioPanRemakeLightCurve(dot(N, Ln));
         float area = uBouncePos[i].w;
         float3 bCol = uBounceColour[i].rgb;
-        float warmB = saturate((bCol.r - bCol.b * 1.12) * 2.5);
-        bCol *= lerp(1.0.xxx, float3(1.12, 0.86, 0.60), warmB * 0.65);
+        float warmB = saturate((bCol.r - bCol.b * 1.04) * 3.4);
+        bCol *= lerp(1.0.xxx, float3(1.28, 0.86, 0.48), warmB * 0.80);
         sum += bCol * (area * cosE * cosR / (3.14159265 * d2 + area));
     }
-    return sum;
+    return sum * 2.65;
 }
 
 float3 MioPanFlashRoll(float3 x)
@@ -51,11 +51,6 @@ float3 MioPanFlashAdd(float3 base, float3 flash)
     return base + MioPanFlashRoll(base + flash) - MioPanFlashRoll(base);
 }
 
-/* Continuous 360-degree Hue-Wheel + Value/Saturation Diamond Material System.
- * Every hue sector (Red, Orange/Skin/Wood, Yellow/Gold/Tatami, Green/Foliage/Moss,
- * Cyan/Mist/Water, Blue/Sky/Tile/Stone, Purple/Spectral) and every achromatic value
- * (Black Hair/Eyes/Iron, Mid Stone/Dirt, Bright Shoji/Porcelain) has its own smooth
- * curve that interacts dynamically with incoming warm/cool light and surface normal. */
 float MioPanSectorWeight(float h6, float center6, float width6)
 {
     float d = abs(h6 - center6);
@@ -79,10 +74,9 @@ void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N, fl
         else                       h6 = (texRgb.r - texRgb.g) / delta + 4.0;
     }
 
-    float chromatic = smoothstep(0.05, 0.24, sat);
+    float chromatic = smoothstep(0.05, 0.22, sat);
     float achromatic = 1.0 - chromatic;
 
-    /* 7 overlapping periodic hue-wheel sectors covering full 0..360 deg */
     float wRed    = MioPanSectorWeight(h6, 0.00, 0.65) * chromatic;
     float wOrange = MioPanSectorWeight(h6, 0.58, 0.55) * chromatic;
     float wYellow = MioPanSectorWeight(h6, 1.12, 0.60) * chromatic;
@@ -91,21 +85,18 @@ void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N, fl
     float wBlue   = MioPanSectorWeight(h6, 4.02, 0.85) * chromatic;
     float wPurple = MioPanSectorWeight(h6, 5.05, 0.80) * chromatic;
 
-    /* Sub-bands within warm & neutral sectors (skin vs wood, hair/eyes/iron vs stone vs shoji) */
     float skinBand  = wOrange * smoothstep(0.20, 0.44, luma) * (1.0 - smoothstep(0.45, 0.68, sat));
     float woodBand  = saturate(wOrange - skinBand) + wYellow * (1.0 - smoothstep(0.32, 0.62, luma)) * 0.55;
     float darkBand  = achromatic * (1.0 - smoothstep(0.06, 0.20, luma));
     float whiteBand = achromatic * smoothstep(0.56, 0.84, luma);
     float stoneBand = saturate(achromatic - darkBand - whiteBand);
 
-    /* Incoming light temperature & luminance */
     float litLuma = dot(lit, float3(0.2126, 0.7152, 0.0722));
-    float warmLit = saturate((lit.r - lit.b * 1.06) * 1.8);
-    float coolLit = saturate((lit.b - lit.r * 1.03) * 1.8);
-    float litNorm = smoothstep(0.10, 0.95, litLuma);
+    float warmLit = saturate((lit.r - lit.b * 1.01) * 2.6);
+    float coolLit = saturate((lit.b - lit.r * 1.01) * 2.6);
+    float litNorm = smoothstep(0.08, 0.90, litLuma);
     float upFace  = saturate((-N.y) * 0.65 + 0.35);
 
-    /* Shared view-space specular & Fresnel */
     float fresnel = 0.0;
     float sheen = 0.0;
     if (uFlashEye.w > 0.5)
@@ -116,75 +107,71 @@ void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N, fl
         fresnel = f1 * f1 * f1;
         float3 Lmoon = float3(0.382, -0.785, 0.487);
         float3 H = MioPanVu1SafeNormalize(Lmoon + V);
-        sheen = pow(saturate(dot(N, H)), 26.0);
+        sheen = pow(saturate(dot(N, H)), 22.0);
     }
 
-    /* Per-sector continuous Hue-Value-Specular curves */
     float3 modRgb = 1.0.xxx;
     float3 addLit = 0.0.xxx;
 
-    /* 0 deg Red (kimono, ribbons, lacquer, blood): scarlet peak -> deep wine -> #000000 */
-    float3 redCurve = lerp(float3(0.86, 0.54, 0.62), float3(1.18, 0.96, 0.94), litNorm);
-    modRgb = lerp(modRgb, redCurve, wRed * 0.72);
-    addLit += float3(0.07, 0.05, 0.06) * (wRed * fresnel * litNorm);
+    /* 0 deg Red: unmistakable crimson/scarlet -> deep wine */
+    modRgb = lerp(modRgb, lerp(float3(0.90, 0.46, 0.56), float3(1.36, 0.92, 0.90), litNorm), wRed * 0.85);
+    addLit += float3(0.14, 0.06, 0.08) * (wRed * fresnel * litNorm);
 
-    /* 35 deg Skin (Mio/Mayu face, neck, hands): warm subsurface terminator + clean rim */
-    float sss = smoothstep(0.08, 0.46, litLuma) * (1.0 - smoothstep(0.55, 1.15, litLuma));
-    float3 skinCurve = lerp(float3(1.04, 0.93, 0.89), float3(1.10, 0.88, 0.82), sss);
-    modRgb = lerp(modRgb, skinCurve, skinBand * 0.58);
-    addLit += float3(0.06, 0.032, 0.025) * (skinBand * sss);
+    /* 35 deg Skin: warm living peach/rose SSS */
+    float sss = smoothstep(0.06, 0.50, litLuma) * (1.0 - smoothstep(0.60, 1.30, litLuma));
+    modRgb = lerp(modRgb, lerp(float3(1.08, 0.92, 0.86), float3(1.18, 0.88, 0.78), sss), skinBand * 0.70);
+    addLit += float3(0.13, 0.06, 0.045) * (skinBand * sss);
 
-    /* 35-65 deg Wood, Earth, Bark, Rust: warm cedar near lantern, cool oak in moonlight */
-    float3 woodCurve = lerp(float3(0.82, 0.89, 1.05), float3(1.12, 0.98, 0.82), saturate(0.45 + warmLit * 0.55 - coolLit * 0.35));
-    modRgb = lerp(modRgb, woodCurve, saturate(woodBand) * 0.58);
-    addLit += float3(0.08, 0.09, 0.11) * (saturate(woodBand) * sheen * upFace * 0.45);
+    /* Wood / Earth / Bark */
+    modRgb = lerp(modRgb, lerp(float3(0.76, 0.86, 1.12), float3(1.26, 0.98, 0.74),
+                  saturate(0.42 + warmLit * 0.62 - coolLit * 0.40)), saturate(woodBand) * 0.72);
+    addLit += float3(0.15, 0.16, 0.18) * (saturate(woodBand) * sheen * upFace * 0.62);
 
-    /* 65 deg Yellow/Gold/Brass/Tatami/Ofuda/Flame: gold-amber in light, muted olive-slate in dark */
-    float3 yelCurve = lerp(float3(0.80, 0.82, 0.78), float3(1.14, 1.02, 0.78), saturate(litNorm * 0.7 + warmLit * 0.4));
-    modRgb = lerp(modRgb, yelCurve, wYellow * 0.62);
-    addLit += float3(0.11, 0.09, 0.05) * (wYellow * sheen * saturate(sat * 1.4));
+    /* Yellow / Gold / Brass / Lantern / Flame / Tatami */
+    modRgb = lerp(modRgb, lerp(float3(0.84, 0.82, 0.72), float3(1.32, 1.08, 0.68),
+                  saturate(litNorm * 0.7 + warmLit * 0.5)), wYellow * 0.78);
+    addLit += float3(0.28, 0.20, 0.08) * (wYellow * (sheen * 0.95 + litNorm * 0.35) * saturate(sat * 1.4));
 
-    /* 120 deg Green (leaves, trees, grass, moss, damp walls): pine-teal curve + translucent rim */
-    float3 grnCurve = float3(0.76, 0.88, 1.06);
-    modRgb = lerp(modRgb, grnCurve, wGreen * 0.72);
-    addLit += float3(0.06, 0.11, 0.13) * (wGreen * fresnel * (coolLit * 0.8 + 0.2));
+    /* Green / Leaves / Moss / Trees */
+    modRgb = lerp(modRgb, float3(0.72, 0.90, 1.14), wGreen * 0.82);
+    addLit += float3(0.11, 0.19, 0.22) * (wGreen * fresnel * (coolLit * 0.85 + 0.25));
 
-    /* 180 deg Cyan (mist, water, damp reflection, spirit glow): ice-silver -> abyssal teal */
-    float3 cynCurve = lerp(float3(0.72, 0.88, 1.10), float3(1.02, 1.04, 1.06), litNorm);
-    modRgb = lerp(modRgb, cynCurve, wCyan * 0.68);
-    addLit += float3(0.09, 0.13, 0.16) * (wCyan * (sheen + fresnel * 0.4));
+    /* Cyan / Mist / Water / Ghost */
+    modRgb = lerp(modRgb, lerp(float3(0.68, 0.92, 1.22), float3(1.08, 1.10, 1.14), litNorm), wCyan * 0.78);
+    addLit += float3(0.18, 0.24, 0.30) * (wCyan * (sheen + fresnel * 0.50));
 
-    /* 240 deg Blue (sky, roof tiles, indigo cloth, wet stone): silver peak -> royal blue -> indigo */
-    float3 bluCurve = lerp(float3(0.72, 0.82, 1.18), float3(1.00, 1.02, 1.06), litNorm);
-    modRgb = lerp(modRgb, bluCurve, wBlue * 0.66);
-    addLit += float3(0.10, 0.13, 0.18) * (wBlue * (sheen * 0.7 + fresnel * 0.3));
+    /* Blue / Sky / Roof / Wet Stone */
+    modRgb = lerp(modRgb, lerp(float3(0.66, 0.82, 1.34), float3(1.04, 1.08, 1.14), litNorm), wBlue * 0.78);
+    addLit += float3(0.18, 0.24, 0.34) * (wBlue * (sheen * 0.85 + fresnel * 0.40));
 
-    /* 300 deg Purple/Magenta (wraith aura, plum silk): lavender peak -> deep plum-black */
-    float3 purCurve = lerp(float3(0.84, 0.72, 1.06), float3(1.06, 0.96, 1.08), litNorm);
-    modRgb = lerp(modRgb, purCurve, wPurple * 0.64);
-    addLit += float3(0.09, 0.06, 0.12) * (wPurple * fresnel * litNorm);
+    /* Purple / Magenta / Spectral */
+    modRgb = lerp(modRgb, lerp(float3(0.88, 0.70, 1.20), float3(1.14, 0.96, 1.22), litNorm), wPurple * 0.74);
+    addLit += float3(0.17, 0.10, 0.24) * (wPurple * fresnel * litNorm);
 
-    /* Achromatic Dark (hair, eyes, cast iron): pure indigo-black + crisp specular catchlight */
-    float3 drkCurve = lerp(float3(0.66, 0.72, 0.88), 1.0.xxx, litNorm);
-    modRgb = lerp(modRgb, drkCurve, darkBand * 0.70);
-    addLit += float3(0.22, 0.24, 0.28) * (darkBand * (sheen * 0.95 + fresnel * 0.35) * saturate(litLuma * 1.5 + 0.15));
+    /* Dark Hair / Eyes / Iron */
+    modRgb = lerp(modRgb, lerp(float3(0.62, 0.70, 0.92), 1.0.xxx, litNorm), darkBand * 0.72);
+    addLit += float3(0.36, 0.40, 0.48) * (darkBand * (sheen * 1.25 + fresnel * 0.50) * saturate(litLuma * 1.6 + 0.20));
 
-    /* Achromatic Mid (stone stairs, paths, plaster, gravel): cool moonlit slate ramp + relief */
-    float3 stnCurve = lerp(float3(0.78, 0.87, 1.10), float3(1.02, 1.03, 1.05), smoothstep(0.42, 1.05, litLuma));
-    modRgb = lerp(modRgb, lerp(1.0.xxx, stnCurve, saturate(coolLit * 0.7 + upFace * 0.35)), stoneBand * 0.65);
-    addLit += float3(0.10, 0.12, 0.15) * (stoneBand * sheen * upFace * 0.55);
+    /* Stone / Stairs / Ground / Walls */
+    float3 stnCurve = lerp(float3(0.72, 0.85, 1.22), float3(1.08, 1.10, 1.14), smoothstep(0.36, 1.02, litLuma));
+    modRgb = lerp(modRgb, lerp(1.0.xxx, stnCurve, saturate(coolLit * 0.75 + upFace * 0.45)), stoneBand * 0.76);
+    addLit += float3(0.18, 0.22, 0.28) * (stoneBand * sheen * upFace * 0.75);
 
-    /* Achromatic Bright (shoji paper, porcelain, white blouse/skirt): warm ivory under lantern, crisp silver under moon */
-    float3 whtCurve = lerp(float3(0.88, 0.93, 1.04), float3(1.02, 0.99, 0.95), warmLit * 0.6);
-    modRgb = lerp(modRgb, whtCurve, whiteBand * 0.55);
-    addLit += float3(0.08, 0.09, 0.11) * (whiteBand * fresnel * 0.45);
+    /* Bright Shoji / Porcelain / White Cloth */
+    modRgb = lerp(modRgb, lerp(float3(0.90, 0.96, 1.12), float3(1.10, 1.02, 0.92), warmLit * 0.65), whiteBand * 0.68);
+    addLit += float3(0.18, 0.19, 0.22) * (whiteBand * fresnel * 0.62);
 
-    texRgb = saturate(texRgb * modRgb);
+    /* Emissive pop on bright bulbs / lanterns / candles so Bloom catches them strongly */
+    float bulbMask = smoothstep(0.62, 0.92, luma) * smoothstep(0.32, 0.88, litLuma);
+    addLit += lerp(float3(0.62, 0.66, 0.76), float3(0.88, 0.62, 0.28), warmLit) * bulbMask;
+
+    /* Clamp albedo at exact 254/255 ceiling (0.9960784) so color never slams flat to 1.0 */
+    texRgb = clamp(texRgb * modRgb, 0.0.xxx, kMioPanMax8Bit.xxx);
     lit += addLit;
 
-    /* Downward undersides & tight dark crevices taper cleanly toward #000000 */
+    /* Tight dark undersides taper toward #000000 */
     float underMask = saturate(N.y * 0.5 + 0.5);
-    float creviceDark = lerp(1.0, lerp(1.0, 0.36, underMask), smoothstep(0.32, 0.03, litLuma));
+    float creviceDark = lerp(1.0, lerp(1.0, 0.32, underMask), smoothstep(0.28, 0.03, litLuma));
     lit *= creviceDark;
 }
 
@@ -235,7 +222,7 @@ float4 main(PSInput input) : SV_Target0
         float3 linearLit = MioPanFlashAdd(pow(max(lit, 0.0.xxx), 2.2) + bounce,
                                           flash);
         lit = min(pow(linearLit, 1.0 / 2.2),
-                  uVu1.ambient.www * kMioPanGsModulateUnity);
+                  max(uVu1.ambient.www * kMioPanGsModulateUnity, 2.5.xxx));
     }
 
 #ifdef MIOPAN_VU1_SHADOW_RAYS
@@ -294,5 +281,6 @@ float4 main(PSInput input) : SV_Target0
     {
         discard;
     }
+    col.rgb = clamp(col.rgb, 0.0.xxx, kMioPanMax8Bit.xxx);
     return col;
 }
