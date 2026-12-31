@@ -66,19 +66,18 @@ float3 RotateHue(float3 col, float angleRad)
     return max(col * c + kCrossC * s + (invSqrt3 * kDotC * (1.0 - c)).xxx, 0.0.xxx);
 }
 
-float3 ShadowSlateLift(float3 x, float coolStrength, float sceneCool, float cornerMask)
+/* Unlit dark areas stay readable as deep charcoal/slate (not crushed to pure void),
+ * while lit areas shine cleanly up to 254/255. */
+float3 ShadowSlateLift(float3 x, float coolStrength, float sceneCool)
 {
     float l = Luma(x);
-    float shadowMask = (1.0 - smoothstep(0.015, 0.30, l)) * cornerMask;
-    float pathMidMask = smoothstep(0.04, 0.24, l) * (1.0 - smoothstep(0.26, 0.56, l)) * cornerMask;
-    float3 warmFloor = float3(0.016, 0.017, 0.024);
-    float3 coolFloor = float3(0.014, 0.028, 0.058);
+    float shadowMask = 1.0 - smoothstep(0.02, 0.28, l);
+    float3 warmFloor = float3(0.018, 0.019, 0.026);
+    float3 coolFloor = float3(0.016, 0.026, 0.048);
     float3 floorCol = lerp(warmFloor, coolFloor, saturate(coolStrength * (0.55 + 0.45 * sceneCool)));
-    float3 pathCol = float3(0.012, 0.024, 0.046) * saturate(coolStrength * sceneCool);
-    return max(x + floorCol * shadowMask + pathCol * pathMidMask, 0.0.xxx);
+    return max(x + floorCol * shadowMask, 0.0.xxx);
 }
 
-/* Soft-knee highlight roll-off capped cleanly at 0.9960784 (254/255) */
 float3 AgxSoftCurve(float3 x)
 {
     x = max(x, 0.0.xxx);
@@ -87,10 +86,10 @@ float3 AgxSoftCurve(float3 x)
     float l = Luma(x);
     float3 mapped = saturate(lerp(toe, agx, smoothstep(0.04, 0.42, l)));
 
-    float hl = smoothstep(0.60, 0.98, Luma(mapped));
+    float hl = smoothstep(0.62, 0.98, Luma(mapped));
     float hl2 = hl * hl;
-    float3 whiteTip = lerp(Luma(mapped).xxx, kMioPanMax8Bit.xxx, 0.22);
-    return clamp(lerp(mapped, whiteTip, hl2 * 0.52), 0.0.xxx, kMioPanMax8Bit.xxx);
+    float3 whiteTip = lerp(Luma(mapped).xxx, kMioPanMax8Bit.xxx, 0.20);
+    return clamp(lerp(mapped, whiteTip, hl2 * 0.48), 0.0.xxx, kMioPanMax8Bit.xxx);
 }
 
 float3 RemakeDiamondColorScience(float3 col, float bleachAmt, float sat, float contrast,
@@ -108,17 +107,17 @@ float3 RemakeDiamondColorScience(float3 col, float bleachAmt, float sat, float c
     float hiMask = smoothstep(0.54, 0.96, luma);
 
     float shHueRad =
-        blueLead  * (-0.16) +
-        greenLead * (-0.21) +
-        (redLead + brownWood * 0.65) * (+0.12);
+        blueLead  * (-0.15) +
+        greenLead * (-0.20) +
+        (redLead + brownWood * 0.65) * (+0.11);
 
     float hiHueRad =
-        blueLead  * (+0.12) +
-        amberLead * (-0.16) +
-        redLead   * (-0.15);
+        blueLead  * (+0.11) +
+        amberLead * (-0.15) +
+        redLead   * (-0.14);
 
-    float sceneHueBias = (sceneCool - 0.5) * 0.08;
-    float totalHueRot = (shHueRad * shMask + hiHueRad * hiMask) * lerp(0.85, 1.35, saturate(shadowCoolTint))
+    float sceneHueBias = (sceneCool - 0.5) * 0.07;
+    float totalHueRot = (shHueRad * shMask + hiHueRad * hiMask) * lerp(0.85, 1.30, saturate(shadowCoolTint))
                         + sceneHueBias * (shMask * 0.6 + hiMask * 0.4);
     col = RotateHue(col, totalHueRot);
 
@@ -126,35 +125,34 @@ float3 RemakeDiamondColorScience(float3 col, float bleachAmt, float sat, float c
 
     float neutralMask = (1.0 - saturate(max(redLead, amberLead) * 1.5)) * (1.0 - greenLead * 0.65);
     float moonBand = smoothstep(0.05, 0.36, luma) * (1.0 - smoothstep(0.54, 0.90, luma));
-    float stoneCoolWeight = neutralMask * moonBand * (0.50 + 0.50 * sceneCool) * saturate(shadowCoolTint);
-    float3 moonRamp = lerp(float3(0.68, 0.85, 1.32), float3(0.98, 1.00, 1.06), smoothstep(0.35, 0.78, luma));
-    col = lerp(col, col * moonRamp, stoneCoolWeight * 0.78);
+    float stoneCoolWeight = neutralMask * moonBand * (0.48 + 0.52 * sceneCool) * saturate(shadowCoolTint);
+    float3 moonRamp = lerp(float3(0.70, 0.86, 1.28), float3(0.98, 1.00, 1.05), smoothstep(0.35, 0.78, luma));
+    col = lerp(col, col * moonRamp, stoneCoolWeight * 0.74);
 
-    float3 blueMisty = lerp(col, lerp(luma.xxx, float3(0.42, 0.62, 0.88) * (luma * 1.55 + 0.08), 0.64), 0.48);
-    col = lerp(col, blueMisty, blueLead * 0.66);
+    float3 blueMisty = lerp(col, lerp(luma.xxx, float3(0.42, 0.62, 0.86) * (luma * 1.55 + 0.08), 0.60), 0.45);
+    col = lerp(col, blueMisty, blueLead * 0.62);
 
-    float3 sageLeaf = lerp(luma.xxx, col * float3(0.76, 0.92, 1.06), 0.70);
-    col = lerp(col, sageLeaf, greenLead * 0.76);
+    float3 sageLeaf = lerp(luma.xxx, col * float3(0.78, 0.92, 1.04), 0.68);
+    col = lerp(col, sageLeaf, greenLead * 0.74);
 
-    float3 warmUmber = col * float3(1.14, 1.00, 0.84);
-    col = lerp(col, warmUmber, brownWood * (0.58 - 0.14 * sceneCool));
+    float3 warmUmber = col * float3(1.12, 1.00, 0.86);
+    col = lerp(col, warmUmber, brownWood * (0.55 - 0.14 * sceneCool));
 
     float midBell = smoothstep(0.02, 0.24, luma) * (1.0 - smoothstep(0.64, 0.98, luma));
-    float envSat = lerp(0.88, sat * 1.18, midBell);
-    float warmKeep = saturate(max(redLead * selectiveCrimson, amberLead * 0.96 * selectiveCrimson));
-    envSat = lerp(envSat, max(envSat, 1.36), warmKeep * (0.55 + 0.45 * midBell));
+    float envSat = lerp(0.90, sat * 1.12, midBell);
+    float warmKeep = saturate(max(redLead * selectiveCrimson, amberLead * 0.94 * selectiveCrimson));
+    envSat = lerp(envSat, max(envSat, 1.32), warmKeep * (0.55 + 0.45 * midBell));
 
-    float bleachFade = saturate(bleachAmt) * 0.20 * smoothstep(0.26, 0.88, luma);
+    float bleachFade = saturate(bleachAmt) * 0.16 * smoothstep(0.26, 0.88, luma);
     envSat *= (1.0 - bleachFade);
 
     luma = Luma(col);
     col = lerp(luma.xxx, col, envSat);
 
-    float3 hiTint = lerp(float3(0.98, 0.99, 1.04), float3(1.08, 1.01, 0.90), amberLead);
-    col *= lerp(1.0.xxx, hiTint, hiMask * 0.65);
+    float3 hiTint = lerp(float3(0.98, 0.99, 1.03), float3(1.06, 1.01, 0.92), amberLead);
+    col *= lerp(1.0.xxx, hiTint, hiMask * 0.58);
 
-    float toeKeep = smoothstep(0.0, 0.035, luma);
-    col = lerp(col * 0.60, saturate((col - 0.43.xxx) * contrast + 0.43.xxx), toeKeep);
+    col = (col - 0.43.xxx) * contrast + 0.43.xxx;
     return clamp(col, 0.0.xxx, kMioPanMax8Bit.xxx);
 }
 
@@ -190,7 +188,7 @@ float3 ApplyHeightDepthFog(float3 col, float2 uv, float rawDepth)
     float heightAtten = exp(-heightDelta * max(uFogHeight.y, 0.1));
     float opticalDepth = distM * uFogColor.w * lerp(0.35, 1.15, heightAtten);
     float fogFactor = saturate((1.0 - exp(-opticalDepth)) * saturate(uFogHeight.z));
-    float3 fogSlate = max(uFogColor.rgb, float3(0.024, 0.042, 0.072));
+    float3 fogSlate = max(uFogColor.rgb, float3(0.022, 0.038, 0.064));
     return lerp(col, fogSlate, fogFactor);
 }
 
@@ -215,8 +213,8 @@ float3 SampleSharpenedScene(float2 uv, float sharpAmt, float clarityAmt)
     float edgeMask = 1.0 - saturate(length(maxNbr - minNbr) * 2.2);
 
     float posEdge = max(Luma(highFreq), 0.0);
-    float3 rimPop = float3(0.90, 0.95, 1.00) * (posEdge * clarityAmt * 0.30);
-    float3 sharpened = c + highFreq * (sharpAmt * 0.72 * edgeMask + clarityAmt * 0.42) + rimPop;
+    float3 rimPop = float3(0.90, 0.95, 1.00) * (posEdge * clarityAmt * 0.28);
+    float3 sharpened = c + highFreq * (sharpAmt * 0.72 * edgeMask + clarityAmt * 0.40) + rimPop;
     return max(sharpened, 0.0.xxx);
 }
 
@@ -242,46 +240,48 @@ float4 main(PSInput input) : SV_Target0
     float rawDepth = uSceneDepth.SampleLevel(uDepthSampler, uv, 0).r;
     float sceneCool = saturate((uFogColor.b - uFogColor.r) * 14.0 + 0.5);
 
-    float aoFactor = 1.0;
+    /* Direct-light-aware AO:
+     * Corners in shadow darken naturally, while corners hit by flashlight/lamps
+     * release AO completely so direct light illuminates them hard and crisp! */
     if (uBloomParams.z > 0.001)
     {
         float4 gi = uAoTex.Sample(uAoSampler, uv);
-        aoFactor = saturate(gi.a);
-        col *= lerp(1.0, aoFactor * aoFactor, saturate(uBloomParams.z));
-        col += gi.rgb * (saturate(uBloomParams.z) * 0.58 * aoFactor);
+        float aoFactor = saturate(gi.a);
+        float directMask = smoothstep(0.08, 0.42, Luma(col));
+        float effectiveAo = lerp(lerp(1.0, aoFactor, saturate(uBloomParams.z) * 0.72), 1.0, directMask);
+        col *= effectiveAo;
+        col += gi.rgb * (saturate(uBloomParams.z) * 0.56);
     }
 
-    float cornerMask = smoothstep(0.24, 0.85, aoFactor);
-    col = ShadowSlateLift(col, max(uRemakeParams.z, 0.55), sceneCool, cornerMask);
+    col = ShadowSlateLift(col, max(uRemakeParams.z, 0.50), sceneCool);
     col = ApplyHeightDepthFog(col, uv, rawDepth);
 
     float3 rayCol = uGodRayTex.Sample(uRaySampler, uv).rgb * max(uBloomParams.y, 0.0);
     float3 bloomCol = uBloomTex.Sample(uBloomSampler, uv).rgb * max(uBloomParams.x, 0.0);
-    col += rayCol + bloomCol * 1.45;
+    col += rayCol + bloomCol;
 
     if (uBloomParams.x > 0.05)
     {
-        float lightMask = smoothstep(0.12, 0.62, max(Luma(bloomCol), Luma(rayCol) * 1.5));
+        float lightMask = smoothstep(0.16, 0.65, max(Luma(bloomCol), Luma(rayCol) * 1.5));
         if (lightMask > 0.01)
         {
             float t = uCameraPos.w;
             float d1 = DustMoteLayer(uv * float2(1.78, 1.0), 18.0, float2(t * 0.04, -t * 0.07), 1.3);
             float d2 = DustMoteLayer(uv * float2(1.78, 1.0), 29.0, float2(-t * 0.03, -t * 0.05), 7.9);
-            col += float3(0.92, 0.96, 1.00) * ((d1 + d2 * 0.7) * lightMask * 0.36);
+            col += float3(0.92, 0.96, 1.00) * ((d1 + d2 * 0.7) * lightMask * 0.30);
         }
     }
 
     col *= max(uBloomParams.w, 0.05);
     col = AgxSoftCurve(col);
     col = RemakeDiamondColorScience(col, uGradeParams.x, uGradeParams.y, uGradeParams.z,
-                                    uRemakeParams.y, max(uRemakeParams.z, 0.55), sceneCool);
+                                    uRemakeParams.y, max(uRemakeParams.z, 0.50), sceneCool);
 
-    col *= lerp(1.0, smoothstep(0.05, 0.55, aoFactor), 0.78);
-    float vig = smoothstep(1.32, 0.42, length(dir * float2(1.12, 1.0)));
+    float vig = smoothstep(1.36, 0.44, length(dir * float2(1.12, 1.0)));
     col *= lerp(1.0, vig, saturate(uLensParams.w));
 
     float ign = InterleavedGradientNoise(input.position.xy, uCameraPos.w) - 0.5;
-    col += ign * max(uGradeParams.w, 0.0020) * smoothstep(0.006, 0.06, Luma(col));
+    col += ign * max(uGradeParams.w, 0.0020);
 
     return float4(clamp(col, 0.0.xxx, kMioPanMax8Bit.xxx), 1.0);
 }
