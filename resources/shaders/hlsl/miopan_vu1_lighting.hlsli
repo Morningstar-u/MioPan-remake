@@ -64,20 +64,20 @@ float3 MioPanVu1LightSpectrumCurve(float3 baseCol, float intensity)
     float warmMask = saturate((baseCol.r - baseCol.b * 0.99) / max(peak, 1.0) * 3.6);
     float coolMask = saturate((baseCol.b - baseCol.r * 1.01) / max(peak, 1.0) * 3.4);
 
-    float3 fireCore  = float3(1.18, 1.02, 0.72);
-    float3 fireMid   = float3(1.36, 0.70, 0.22);
-    float3 fireEmber = float3(1.10, 0.34, 0.10);
+    float3 fireCore  = float3(1.22, 1.04, 0.72);
+    float3 fireMid   = float3(1.42, 0.72, 0.22);
+    float3 fireEmber = float3(1.16, 0.36, 0.10);
     float3 fireTint  = lerp(fireEmber, lerp(fireMid, fireCore, smoothstep(0.42, 0.92, intensity)),
                             smoothstep(0.05, 0.48, intensity));
 
-    float3 moonCore  = float3(1.06, 1.08, 1.12);
-    float3 moonMid   = float3(0.76, 0.92, 1.28);
-    float3 moonDeep  = float3(0.44, 0.64, 1.12);
+    float3 moonCore  = float3(1.08, 1.10, 1.14);
+    float3 moonMid   = float3(0.76, 0.94, 1.32);
+    float3 moonDeep  = float3(0.44, 0.66, 1.16);
     float3 moonTint  = lerp(moonDeep, lerp(moonMid, moonCore, smoothstep(0.44, 0.92, intensity)),
                             smoothstep(0.05, 0.50, intensity));
 
-    float3 curve = lerp(1.04.xxx, fireTint, warmMask * 0.88);
-    curve = lerp(curve, moonTint, coolMask * 0.80);
+    float3 curve = lerp(1.08.xxx, fireTint, warmMask * 0.90);
+    curve = lerp(curve, moonTint, coolMask * 0.82);
     return baseCol * curve;
 }
 
@@ -112,10 +112,10 @@ float3 MioPanVu1Directional(MioPanVu1LightImage img, float3 N)
     float3 result = img.ambient.xyz;
     result += (MioPanVu1LightSpectrumCurve(img.dirColDif[0].rgb, nd.x) * nd.x +
                MioPanVu1LightSpectrumCurve(img.dirColDif[1].rgb, nd.y) * nd.y +
-               MioPanVu1LightSpectrumCurve(img.dirColDif[2].rgb, nd.z) * nd.z) * 1.38;
+               MioPanVu1LightSpectrumCurve(img.dirColDif[2].rgb, nd.z) * nd.z) * 2.00;
     result += (img.dirColSpc[0].rgb * ns.x +
                img.dirColSpc[1].rgb * ns.y +
-               img.dirColSpc[2].rgb * ns.z) * 1.75;
+               img.dirColSpc[2].rgb * ns.z) * 2.60;
     return result;
 }
 
@@ -149,41 +149,41 @@ float MioPanVu1FlashProfile(float cosT, float cos2Half)
     float halfAngle = max(acos(sqrt(saturate(cos2Half))), 1e-3);
     float t = acos(clamp(cosT, -1.0, 1.0)) / halfAngle;
     float u = t / max(uFlashBeam.z, 0.05);
-    float hot = 1.0 - smoothstep(0.25, 0.92, u);
-    float ring = 1.0 - smoothstep(0.90, 1.45, u);
-    float spill = uFlashBeam.w * 2.15 * exp(-t * t * (0.5 / (2.0 * 2.0)));
-    return (0.76 * hot + 0.34 * ring + spill) * saturate(cosT * 10.0);
+    float hot = 1.0 - smoothstep(0.30, 0.98, u);
+    float ring = 1.0 - smoothstep(0.95, 1.60, u);
+    float spill = uFlashBeam.w * 2.60 * exp(-t * t * (0.5 / (2.5 * 2.5)));
+    return (0.82 * hot + 0.40 * ring + spill) * saturate(cosT * 10.0);
 }
 
-/* Flashlight beam: ignores Mio's own hand/body right near the lens, stays clean on
- * Mayu/ghosts ahead, and carries strongly onto walls/corners behind them. */
+/* Original PS2 flashlight origin preserved safely in player.c; shader skips
+ * Mio's own torso (220..360u) and sends maximum reach across the room ahead. */
 float3 MioPanVu1FlashBeam(MioPanVu1LightImage img, int i, float3 P, float3 N)
 {
     float3 L = img.spotPos[i].xyz - P;
     float d2 = dot(L, L);
-    if (!(d2 > 400.0)) { return 0.0.xxx; }
+    if (!(d2 > 48400.0)) { return 0.0.xxx; }
     float3 Ln = L * rsqrt(d2);
     float ndlShape = MioPanRemakeLightCurve(dot(N, Ln));
     if (ndlShape <= 0.0) { return 0.0.xxx; }
     float profile = MioPanVu1FlashProfile(-dot(img.spotDir[i].xyz, Ln),
                                           img.spotParams[i].y);
     if (profile <= 0.0) { return 0.0.xxx; }
-    float nearFade = smoothstep(400.0, 8100.0, d2);
+    float nearFade = smoothstep(48400.0, 129600.0, d2); // 220..360u: skip Mio's body
     float white = img.spotParams[i].w;
     float ref = kMioPanFlashRef * white;
-    const float dRef2 = 225625.0; // 1 metre squared in PS2 units (475^2)
-    float denom = 0.65 * dRef2 + 0.35 * sqrt(d2 * dRef2) + 0.08 * d2;
-    float E = uFlashBeam.y * 2.45 * nearFade * profile * ndlShape * (ref * ref) / denom;
+    const float dRef2 = 225625.0; // 1m^2 in PS2 units (475^2)
+    float denom = 0.65 * dRef2 + 0.25 * (sqrt(d2) * 475.0) + 0.03 * d2;
+    float E = uFlashBeam.y * 4.20 * nearFade * profile * ndlShape * (ref * ref) / denom;
     float scale = img.spotParams[i].x / (255.0 * white);
-    float3 beamTint = lerp(float3(0.98, 0.90, 0.78), float3(1.04, 1.01, 0.96), saturate(profile * 1.1));
-    float3 result = pow(max(img.spotColDif[i].rgb * scale, 0.0.xxx), 2.2) * beamTint * 1.50;
+    float3 beamTint = lerp(float3(0.98, 0.92, 0.80), float3(1.06, 1.03, 0.98), saturate(profile * 1.1));
+    float3 result = pow(max(img.spotColDif[i].rgb * scale, 1e-5.xxx), 2.2) * beamTint * 1.85;
     if (uFlashEye.w > 0.5)
     {
         float3 V = MioPanVu1SafeNormalize(uFlashEye.xyz - P);
         float3 H = MioPanVu1SafeNormalize(Ln + V);
-        result += pow(max(img.spotColSpc[i].rgb * scale, 0.0.xxx), 2.2) *
+        result += pow(max(img.spotColSpc[i].rgb * scale, 1e-5.xxx), 2.2) *
                   float3(1.04, 1.01, 0.96) *
-                  pow(saturate(dot(N, H)), kMioPanFlashGloss) * 1.45;
+                  pow(max(dot(N, H), 1e-5), kMioPanFlashGloss) * 1.90;
     }
     return result * E;
 }
@@ -191,7 +191,7 @@ float3 MioPanVu1FlashBeam(MioPanVu1LightImage img, int i, float3 P, float3 N)
 float MioPanVu1FlashContribution(float3 linearLight)
 {
     float peak = max(linearLight.x, max(linearLight.y, linearLight.z));
-    return peak > 0.0 ? 128.0 * pow(peak, 1.0 / 2.2) : 0.0;
+    return peak > 0.0 ? 128.0 * pow(max(peak, 1e-5), 1.0 / 2.2) : 0.0;
 }
 
 float3 MioPanVu1MoonlightRim(float3 P, float3 N)
@@ -214,10 +214,10 @@ float3 MioPanVu1MoonlightRim(float3 P, float3 N)
 
     float3 moonWhitePeak = kMioPanMax8Bit.xxx;
     float3 moonMidSilver = float3(0.76, 0.90, 0.9960784);
-    float3 moonBlueFill  = float3(0.38, 0.58, 0.9960784);
+    float3 moonBlueFill  = float3(0.40, 0.62, 0.9960784);
 
     float3 rimCol = lerp(moonMidSilver, moonWhitePeak, saturate(rim * 0.85 + spec));
-    return rimCol * (rim * 72.0 + spec * 80.0) + moonBlueFill * (pathLift * 42.0);
+    return rimCol * (rim * 124.0 + spec * 136.0) + moonBlueFill * (pathLift * 78.0);
 }
 #endif
 
@@ -230,7 +230,7 @@ float3 MioPanVu1Spot(MioPanVu1LightImage img, float3 P, float3 N)
     {
         float3 L = img.spotPos[i].xyz - P;
         float len2 = dot(L, L);
-        if (len2 <= 400.0) { continue; }
+        if (len2 <= 48400.0) { continue; }
         float invLen2 = 1.0 / len2;
         float invLen = rsqrt(len2);
 
@@ -253,11 +253,11 @@ float3 MioPanVu1Spot(MioPanVu1LightImage img, float3 P, float3 N)
 #ifdef MIOPAN_VU1_SOFT_FLASHLIGHT
         cone = MioPanVu1SoftCone(coneDot, invLen2, img.spotParams[i], cone);
 #endif
-        cone *= smoothstep(400.0, 8100.0, len2);
+        cone *= smoothstep(48400.0, 129600.0, len2);
 
         float ndlShape = MioPanRemakeLightCurve(dot(N, L * invLen));
         float u = max(img.spotParams[i].x * invLen2, 0.0);
-        float att = saturate(pow(u * 2.4, 0.55));
+        float att = saturate(pow(max(u * 6.0, 1e-5), 0.38));
         float c = ndlShape * att;
         float3 difCol = MioPanVu1LightSpectrumCurve(img.spotColDif[i].rgb, c * cone);
         float3 spcCol = MioPanVu1LightSpectrumCurve(img.spotColSpc[i].rgb, c * cone);
@@ -272,9 +272,9 @@ float3 MioPanVu1Spot(MioPanVu1LightImage img, float3 P, float3 N)
         }
 #endif
 
-        result += difCol * (c * cone) * 1.95;
+        result += difCol * (c * cone) * 2.80;
         float e = c * c; e = e * e; e = e * e;
-        result += (spcCol * cone) * e * 2.35;
+        result += (spcCol * cone) * e * 3.30;
     }
 
     return result;
@@ -295,10 +295,11 @@ float3 MioPanVu1Point(MioPanVu1LightImage img, float3 P, float3 N)
         float3 Ldot = L;
         if ((i % 3) == 2) { Ldot.y = img.pointPos[i - 1].y - P.y; }
 
+        /* Maximum wide room radius: 100% up to 2.5x PS2 radius, 71% at 4x, 52% at 6x */
         float invLenDot = rsqrt(max(dot(Ldot, Ldot), 1e-6));
         float ndlShape = MioPanRemakeLightCurve(dot(N, Ldot * invLenDot));
         float u = max(img.pointParams[i].x * invLen2, 0.0);
-        float att = saturate(pow(u * 2.8, 0.55));
+        float att = saturate(pow(max(u * 6.5, 1e-5), 0.38));
         float c = ndlShape * att;
         float3 difCol = MioPanVu1LightSpectrumCurve(img.pointColDif[i].rgb, c);
         float3 spcCol = MioPanVu1LightSpectrumCurve(img.pointColSpc[i].rgb, c);
@@ -306,7 +307,7 @@ float3 MioPanVu1Point(MioPanVu1LightImage img, float3 P, float3 N)
 #ifdef MIOPAN_VU1_SHADOW_RAYS
         {
             float e4 = c * c; e4 = e4 * e4;
-            float3 lane = difCol * c * 1.95 + spcCol * e4 * 2.40;
+            float3 lane = difCol * c * 2.85 + spcCol * e4 * 3.40;
             result += lane * MioPanRtLaneVisibility(MIOPAN_RT_POINT, P, N, L,
                                                     MioPanRtMax3(lane), false,
                                                     img.pointParams[i].w > 0.5);
@@ -314,9 +315,9 @@ float3 MioPanVu1Point(MioPanVu1LightImage img, float3 P, float3 N)
         }
 #endif
 
-        result += difCol * c * 1.95;
+        result += difCol * c * 2.85;
         float e = c * c; e = e * e;
-        result += spcCol * e * 2.40;
+        result += spcCol * e * 3.40;
     }
 
     return result;
@@ -374,7 +375,7 @@ float3 MioPanVu1Evaluate(MioPanVu1LightImage img, float3 P, float3 N,
     }
 #endif
 
-    return clamp(result, 0.0.xxx, max(img.ambient.www, 320.0.xxx));
+    return clamp(result, 0.0.xxx, max(img.ambient.www, 510.0.xxx));
 }
 
 static const float kMioPanGsModulateUnity = 1.0 / 128.0;
