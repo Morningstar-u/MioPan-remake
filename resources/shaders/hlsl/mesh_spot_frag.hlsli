@@ -17,10 +17,11 @@ cbuffer MioPanBounceBlock : register(b3, MIKUPAN_UNIFORM_SPACE)
     float4 uBounceColour[MIOPAN_BOUNCE_LIGHTS];
 };
 
+/* Real physical bounce light from walls, floors, and lamps (capped at 24 primary bounces for mobile speed) */
 float3 MioPanBounceLight(float3 P, float3 N)
 {
     float3 sum = 0.0.xxx;
-    int count = min((int)uBounceInfo.x, MIOPAN_BOUNCE_LIGHTS);
+    int count = min((int)uBounceInfo.x, 24);
     [loop]
     for (int i = 0; i < count; i++)
     {
@@ -28,14 +29,14 @@ float3 MioPanBounceLight(float3 P, float3 N)
         float d2 = max(dot(L, L), 1.0);
         float3 Ln = L * rsqrt(d2);
         float cosE = saturate(-dot(uBounceNormal[i].xyz, Ln));
-        float cosR = MioPanRemakeLightCurve(dot(N, Ln));
+        float cosR = saturate(dot(N, Ln));
         float area = uBouncePos[i].w;
         float3 bCol = uBounceColour[i].rgb;
-        float warmB = saturate((bCol.r - bCol.b * 1.04) * 3.4);
-        bCol *= lerp(1.0.xxx, float3(1.28, 0.86, 0.48), warmB * 0.80);
+        float warmB = saturate((bCol.r - bCol.b * 1.04) * 3.0);
+        bCol *= lerp(1.0.xxx, float3(1.20, 0.88, 0.56), warmB * 0.72);
         sum += bCol * (area * cosE * cosR / (3.14159265 * d2 + area));
     }
-    return sum * 2.65;
+    return sum * 2.15;
 }
 
 float3 MioPanFlashRoll(float3 x)
@@ -58,7 +59,7 @@ float MioPanSectorWeight(float h6, float center6, float width6)
     return saturate(1.0 - d / max(width6, 1e-4));
 }
 
-void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N, float3 P)
+void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N)
 {
     float cMax = max(texRgb.r, max(texRgb.g, texRgb.b));
     float cMin = min(texRgb.r, min(texRgb.g, texRgb.b));
@@ -97,81 +98,34 @@ void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N, fl
     float litNorm = smoothstep(0.08, 0.90, litLuma);
     float upFace  = saturate((-N.y) * 0.65 + 0.35);
 
-    float fresnel = 0.0;
-    float sheen = 0.0;
-    if (uFlashEye.w > 0.5)
-    {
-        float3 V = MioPanVu1SafeNormalize(uFlashEye.xyz - P);
-        float ndv = saturate(dot(N, V));
-        float f1 = max(1.0 - ndv, 0.0);
-        fresnel = f1 * f1 * f1;
-        float3 Lmoon = float3(0.382, -0.785, 0.487);
-        float3 H = MioPanVu1SafeNormalize(Lmoon + V);
-        sheen = pow(saturate(dot(N, H)), 22.0);
-    }
-
     float3 modRgb = 1.0.xxx;
-    float3 addLit = 0.0.xxx;
 
-    /* 0 deg Red: unmistakable crimson/scarlet -> deep wine */
-    modRgb = lerp(modRgb, lerp(float3(0.90, 0.46, 0.56), float3(1.36, 0.92, 0.90), litNorm), wRed * 0.85);
-    addLit += float3(0.14, 0.06, 0.08) * (wRed * fresnel * litNorm);
+    modRgb = lerp(modRgb, lerp(float3(0.88, 0.48, 0.58), float3(1.24, 0.94, 0.92), litNorm), wRed * 0.82);
 
-    /* 35 deg Skin: warm living peach/rose SSS */
-    float sss = smoothstep(0.06, 0.50, litLuma) * (1.0 - smoothstep(0.60, 1.30, litLuma));
-    modRgb = lerp(modRgb, lerp(float3(1.08, 0.92, 0.86), float3(1.18, 0.88, 0.78), sss), skinBand * 0.70);
-    addLit += float3(0.13, 0.06, 0.045) * (skinBand * sss);
+    float sss = smoothstep(0.08, 0.48, litLuma) * (1.0 - smoothstep(0.55, 1.15, litLuma));
+    modRgb = lerp(modRgb, lerp(float3(1.04, 0.92, 0.88), float3(1.10, 0.88, 0.80), sss), skinBand * 0.64);
 
-    /* Wood / Earth / Bark */
-    modRgb = lerp(modRgb, lerp(float3(0.76, 0.86, 1.12), float3(1.26, 0.98, 0.74),
-                  saturate(0.42 + warmLit * 0.62 - coolLit * 0.40)), saturate(woodBand) * 0.72);
-    addLit += float3(0.15, 0.16, 0.18) * (saturate(woodBand) * sheen * upFace * 0.62);
+    modRgb = lerp(modRgb, lerp(float3(0.78, 0.86, 1.10), float3(1.18, 0.98, 0.78),
+                  saturate(0.42 + warmLit * 0.60 - coolLit * 0.38)), saturate(woodBand) * 0.68);
 
-    /* Yellow / Gold / Brass / Lantern / Flame / Tatami */
-    modRgb = lerp(modRgb, lerp(float3(0.84, 0.82, 0.72), float3(1.32, 1.08, 0.68),
-                  saturate(litNorm * 0.7 + warmLit * 0.5)), wYellow * 0.78);
-    addLit += float3(0.28, 0.20, 0.08) * (wYellow * (sheen * 0.95 + litNorm * 0.35) * saturate(sat * 1.4));
+    modRgb = lerp(modRgb, lerp(float3(0.84, 0.82, 0.74), float3(1.22, 1.04, 0.72),
+                  saturate(litNorm * 0.7 + warmLit * 0.45)), wYellow * 0.72);
 
-    /* Green / Leaves / Moss / Trees */
-    modRgb = lerp(modRgb, float3(0.72, 0.90, 1.14), wGreen * 0.82);
-    addLit += float3(0.11, 0.19, 0.22) * (wGreen * fresnel * (coolLit * 0.85 + 0.25));
+    modRgb = lerp(modRgb, float3(0.74, 0.90, 1.12), wGreen * 0.78);
+    modRgb = lerp(modRgb, lerp(float3(0.70, 0.90, 1.18), float3(1.04, 1.06, 1.10), litNorm), wCyan * 0.74);
+    modRgb = lerp(modRgb, lerp(float3(0.68, 0.82, 1.28), float3(1.02, 1.04, 1.08), litNorm), wBlue * 0.74);
+    modRgb = lerp(modRgb, lerp(float3(0.86, 0.72, 1.16), float3(1.08, 0.96, 1.16), litNorm), wPurple * 0.70);
+    modRgb = lerp(modRgb, lerp(float3(0.64, 0.70, 0.90), 1.0.xxx, litNorm), darkBand * 0.68);
 
-    /* Cyan / Mist / Water / Ghost */
-    modRgb = lerp(modRgb, lerp(float3(0.68, 0.92, 1.22), float3(1.08, 1.10, 1.14), litNorm), wCyan * 0.78);
-    addLit += float3(0.18, 0.24, 0.30) * (wCyan * (sheen + fresnel * 0.50));
+    float3 stnCurve = lerp(float3(0.74, 0.86, 1.18), float3(1.04, 1.06, 1.08), smoothstep(0.36, 1.02, litLuma));
+    modRgb = lerp(modRgb, lerp(1.0.xxx, stnCurve, saturate(coolLit * 0.72 + upFace * 0.40)), stoneBand * 0.70);
 
-    /* Blue / Sky / Roof / Wet Stone */
-    modRgb = lerp(modRgb, lerp(float3(0.66, 0.82, 1.34), float3(1.04, 1.08, 1.14), litNorm), wBlue * 0.78);
-    addLit += float3(0.18, 0.24, 0.34) * (wBlue * (sheen * 0.85 + fresnel * 0.40));
+    modRgb = lerp(modRgb, lerp(float3(0.90, 0.94, 1.06), float3(1.04, 1.00, 0.94), warmLit * 0.55), whiteBand * 0.58);
 
-    /* Purple / Magenta / Spectral */
-    modRgb = lerp(modRgb, lerp(float3(0.88, 0.70, 1.20), float3(1.14, 0.96, 1.22), litNorm), wPurple * 0.74);
-    addLit += float3(0.17, 0.10, 0.24) * (wPurple * fresnel * litNorm);
-
-    /* Dark Hair / Eyes / Iron */
-    modRgb = lerp(modRgb, lerp(float3(0.62, 0.70, 0.92), 1.0.xxx, litNorm), darkBand * 0.72);
-    addLit += float3(0.36, 0.40, 0.48) * (darkBand * (sheen * 1.25 + fresnel * 0.50) * saturate(litLuma * 1.6 + 0.20));
-
-    /* Stone / Stairs / Ground / Walls */
-    float3 stnCurve = lerp(float3(0.72, 0.85, 1.22), float3(1.08, 1.10, 1.14), smoothstep(0.36, 1.02, litLuma));
-    modRgb = lerp(modRgb, lerp(1.0.xxx, stnCurve, saturate(coolLit * 0.75 + upFace * 0.45)), stoneBand * 0.76);
-    addLit += float3(0.18, 0.22, 0.28) * (stoneBand * sheen * upFace * 0.75);
-
-    /* Bright Shoji / Porcelain / White Cloth */
-    modRgb = lerp(modRgb, lerp(float3(0.90, 0.96, 1.12), float3(1.10, 1.02, 0.92), warmLit * 0.65), whiteBand * 0.68);
-    addLit += float3(0.18, 0.19, 0.22) * (whiteBand * fresnel * 0.62);
-
-    /* Emissive pop on bright bulbs / lanterns / candles so Bloom catches them strongly */
-    float bulbMask = smoothstep(0.62, 0.92, luma) * smoothstep(0.32, 0.88, litLuma);
-    addLit += lerp(float3(0.62, 0.66, 0.76), float3(0.88, 0.62, 0.28), warmLit) * bulbMask;
-
-    /* Clamp albedo at exact 254/255 ceiling (0.9960784) so color never slams flat to 1.0 */
     texRgb = clamp(texRgb * modRgb, 0.0.xxx, kMioPanMax8Bit.xxx);
-    lit += addLit;
 
-    /* Tight dark undersides taper toward #000000 */
     float underMask = saturate(N.y * 0.5 + 0.5);
-    float creviceDark = lerp(1.0, lerp(1.0, 0.32, underMask), smoothstep(0.28, 0.03, litLuma));
+    float creviceDark = lerp(1.0, lerp(1.0, 0.55, underMask), smoothstep(0.24, 0.02, litLuma));
     lit *= creviceDark;
 }
 
@@ -258,7 +212,7 @@ float4 main(PSInput input) : SV_Target0
         discard;
     }
 
-    MioPanApplyFullWheel360(texel.rgb, lit, N, input.worldPosition.xyz);
+    MioPanApplyFullWheel360(texel.rgb, lit, N);
 
     float4 col = texel * float4(lit, input.uColor.a);
 
