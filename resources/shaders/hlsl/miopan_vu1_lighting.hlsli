@@ -149,43 +149,48 @@ float MioPanVu1FlashProfile(float cosT, float cos2Half)
     float halfAngle = max(acos(sqrt(saturate(cos2Half))), 1e-3);
     float t = acos(clamp(cosT, -1.0, 1.0)) / halfAngle;
     float u = t / max(uFlashBeam.z, 0.05);
-    float hot = 1.0 - smoothstep(0.30, 0.98, u);
-    float ring = 1.0 - smoothstep(0.95, 1.60, u);
-    float spill = uFlashBeam.w * 2.60 * exp(-t * t * (0.5 / (2.5 * 2.5)));
-    return (0.82 * hot + 0.40 * ring + spill) * saturate(cosT * 10.0);
+    float hot = 1.0 - smoothstep(0.38, 1.05, u);
+    float ring = 1.0 - smoothstep(1.00, 1.78, u);
+    float spill = uFlashBeam.w * 3.40 * exp(-t * t * (0.5 / (3.0 * 3.0)));
+    return (0.95 * hot + 0.50 * ring + spill) * saturate(cosT * 10.0);
 }
 
-/* Original PS2 flashlight origin preserved safely in player.c; shader skips
- * Mio's own torso (220..360u) and sends maximum reach across the room ahead. */
+/* Super ultra max flashlight:
+ * - Dedicated grazing-angle curve so flat dirt paths/floors light up brightly
+ * - Tighter nearFade (170..260u) skips Mio's torso without dimming nearby floors/tables
+ * - Ultra-far reach across 6-10m dark corridors */
 float3 MioPanVu1FlashBeam(MioPanVu1LightImage img, int i, float3 P, float3 N)
 {
     float3 L = img.spotPos[i].xyz - P;
     float d2 = dot(L, L);
-    if (!(d2 > 48400.0)) { return 0.0.xxx; }
+    if (!(d2 > 28900.0)) { return 0.0.xxx; }
     float3 Ln = L * rsqrt(d2);
-    float ndlShape = MioPanRemakeLightCurve(dot(N, Ln));
-    if (ndlShape <= 0.0) { return 0.0.xxx; }
+    float rawNdl = dot(N, Ln);
+    if (rawNdl <= -0.10) { return 0.0.xxx; }
+    float ndlShape = saturate(0.38 * smoothstep(-0.10, 0.12, rawNdl) +
+                              0.42 * smoothstep( 0.08, 0.42, rawNdl) +
+                              0.1960784 * smoothstep(0.40, 0.90, rawNdl));
     float profile = MioPanVu1FlashProfile(-dot(img.spotDir[i].xyz, Ln),
                                           img.spotParams[i].y);
     if (profile <= 0.0) { return 0.0.xxx; }
-    float nearFade = smoothstep(48400.0, 129600.0, d2); // 220..360u: skip Mio's body
+    float nearFade = smoothstep(28900.0, 67600.0, d2); // 170..260u: skip Mio's body only
     float white = img.spotParams[i].w;
     float ref = kMioPanFlashRef * white;
     const float dRef2 = 225625.0; // 1m^2 in PS2 units (475^2)
-    float denom = 0.65 * dRef2 + 0.25 * (sqrt(d2) * 475.0) + 0.03 * d2;
-    float E = uFlashBeam.y * 4.20 * nearFade * profile * ndlShape * (ref * ref) / denom;
+    float denom = 0.45 * dRef2 + 0.18 * (sqrt(d2) * 475.0) + 0.012 * d2;
+    float E = uFlashBeam.y * 8.50 * nearFade * profile * ndlShape * (ref * ref) / denom;
     float scale = img.spotParams[i].x / (255.0 * white);
-    float3 beamTint = lerp(float3(0.98, 0.92, 0.80), float3(1.06, 1.03, 0.98), saturate(profile * 1.1));
-    float3 result = pow(max(img.spotColDif[i].rgb * scale, 1e-5.xxx), 2.2) * beamTint * 1.85;
+    float3 beamTint = lerp(float3(1.00, 0.96, 0.88), float3(1.08, 1.06, 1.02), saturate(profile * 1.1));
+    float3 result = pow(max(img.spotColDif[i].rgb * scale, 1e-5.xxx), 2.2) * beamTint * 2.40;
     if (uFlashEye.w > 0.5)
     {
         float3 V = MioPanVu1SafeNormalize(uFlashEye.xyz - P);
         float3 H = MioPanVu1SafeNormalize(Ln + V);
         result += pow(max(img.spotColSpc[i].rgb * scale, 1e-5.xxx), 2.2) *
-                  float3(1.04, 1.01, 0.96) *
-                  pow(max(dot(N, H), 1e-5), kMioPanFlashGloss) * 1.90;
+                  float3(1.06, 1.04, 1.00) *
+                  pow(max(dot(N, H), 1e-5), kMioPanFlashGloss) * 2.50;
     }
-    return result * E;
+    return clamp(result * E, 0.0.xxx, 16.0.xxx);
 }
 
 float MioPanVu1FlashContribution(float3 linearLight)
@@ -230,7 +235,7 @@ float3 MioPanVu1Spot(MioPanVu1LightImage img, float3 P, float3 N)
     {
         float3 L = img.spotPos[i].xyz - P;
         float len2 = dot(L, L);
-        if (len2 <= 48400.0) { continue; }
+        if (len2 <= 28900.0) { continue; }
         float invLen2 = 1.0 / len2;
         float invLen = rsqrt(len2);
 
@@ -253,7 +258,7 @@ float3 MioPanVu1Spot(MioPanVu1LightImage img, float3 P, float3 N)
 #ifdef MIOPAN_VU1_SOFT_FLASHLIGHT
         cone = MioPanVu1SoftCone(coneDot, invLen2, img.spotParams[i], cone);
 #endif
-        cone *= smoothstep(48400.0, 129600.0, len2);
+        cone *= smoothstep(28900.0, 67600.0, len2);
 
         float ndlShape = MioPanRemakeLightCurve(dot(N, L * invLen));
         float u = max(img.spotParams[i].x * invLen2, 0.0);
@@ -295,7 +300,6 @@ float3 MioPanVu1Point(MioPanVu1LightImage img, float3 P, float3 N)
         float3 Ldot = L;
         if ((i % 3) == 2) { Ldot.y = img.pointPos[i - 1].y - P.y; }
 
-        /* Maximum wide room radius: 100% up to 2.5x PS2 radius, 71% at 4x, 52% at 6x */
         float invLenDot = rsqrt(max(dot(Ldot, Ldot), 1e-6));
         float ndlShape = MioPanRemakeLightCurve(dot(N, Ldot * invLenDot));
         float u = max(img.pointParams[i].x * invLen2, 0.0);
