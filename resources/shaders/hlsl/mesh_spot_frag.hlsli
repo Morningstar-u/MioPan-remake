@@ -17,7 +17,7 @@ cbuffer MioPanBounceBlock : register(b3, MIKUPAN_UNIFORM_SPACE)
     float4 uBounceColour[MIOPAN_BOUNCE_LIGHTS];
 };
 
-/* Real physical bounce light from walls, floors, and lamps (capped at 24 primary bounces for mobile speed) */
+/* Real physical bounce light from walls, floors, and lamps (24 primary bounces: 8 beam + 16 lamps) */
 float3 MioPanBounceLight(float3 P, float3 N)
 {
     float3 sum = 0.0.xxx;
@@ -36,7 +36,7 @@ float3 MioPanBounceLight(float3 P, float3 N)
         bCol *= lerp(1.0.xxx, float3(1.20, 0.88, 0.56), warmB * 0.72);
         sum += bCol * (area * cosE * cosR / (3.14159265 * d2 + area));
     }
-    return sum * 2.15;
+    return sum * 3.50;
 }
 
 float3 MioPanFlashRoll(float3 x)
@@ -59,6 +59,7 @@ float MioPanSectorWeight(float h6, float center6, float width6)
     return saturate(1.0 - d / max(width6, 1e-4));
 }
 
+/* Pure 360-degree Hue-Value-Material albedo shaping (zero fake camera-direction light) */
 void MioPanApplyFullWheel360(inout float3 texRgb, inout float3 lit, float3 N)
 {
     float cMax = max(texRgb.r, max(texRgb.g, texRgb.b));
@@ -168,15 +169,15 @@ float4 main(PSInput input) : SV_Target0
 
     float3 bounce = MioPanBounceLight(input.worldPosition.xyz, N);
 #ifdef MIOPAN_VU1_SHADOW_RAYS
-    bounce *= pow(gMioPanRtAo, 2.2);
+    bounce *= pow(max(gMioPanRtAo, 1e-5), 2.2);
 #endif
     float3 flash = gMioPanFlashLinear;
     if (any(bounce > 0.0) || any(flash > 0.0))
     {
-        float3 linearLit = MioPanFlashAdd(pow(max(lit, 0.0.xxx), 2.2) + bounce,
+        float3 linearLit = MioPanFlashAdd(pow(max(lit, 1e-5.xxx), 2.2) + bounce,
                                           flash);
-        lit = min(pow(linearLit, 1.0 / 2.2),
-                  max(uVu1.ambient.www * kMioPanGsModulateUnity, 2.5.xxx));
+        lit = min(pow(max(linearLit, 1e-5.xxx), 1.0 / 2.2),
+                  max(uVu1.ambient.www * kMioPanGsModulateUnity, 3.0.xxx));
     }
 
 #ifdef MIOPAN_VU1_SHADOW_RAYS
@@ -190,7 +191,7 @@ float4 main(PSInput input) : SV_Target0
     }
     if ((uRtFlags.x & MIOPAN_RT_DEBUG_BOUNCE) != 0)
     {
-        return float4(saturate(pow(bounce, 1.0 / 2.2) * 0.5), 1.0);
+        return float4(saturate(pow(max(bounce, 1e-5.xxx), 1.0 / 2.2) * 0.5), 1.0);
     }
     if ((uRtFlags.x & MIOPAN_RT_DEBUG_RAYS) != 0)
     {
